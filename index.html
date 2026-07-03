@@ -690,20 +690,26 @@ function typeList(type){
       var ei=el('div','ei');
       // Swipe logic
       (function(eid,wrap,bg,card){
-        var startX=0,startY=0,dx=0,swiping=false,threshold=70;
+        var startX=0,startY=0,dx=0,swiping=false,threshold=70,blocked=false;
         card.addEventListener('touchstart',function(ev){
+          // Don't swipe if touching a button
+          blocked=ev.target.tagName==='BUTTON'||ev.target.closest('button')!==null;
+          if(blocked)return;
           startX=ev.touches[0].clientX;startY=ev.touches[0].clientY;dx=0;swiping=false;
         },{passive:true});
         card.addEventListener('touchmove',function(ev){
+          if(blocked)return;
           var mx=ev.touches[0].clientX-startX,my=ev.touches[0].clientY-startY;
           if(!swiping&&Math.abs(my)>Math.abs(mx))return;
+          if(Math.abs(mx)<8)return;
           swiping=true;ev.preventDefault();
           dx=Math.min(0,mx);
           card.style.transform='translateX('+Math.max(dx,-threshold-10)+'px)';
           bg.style.opacity=Math.min(Math.abs(dx)/threshold,1);
         },{passive:false});
         card.addEventListener('touchend',function(){
-          if(Math.abs(dx)>threshold){
+          if(blocked){blocked=false;return;}
+          if(swiping&&Math.abs(dx)>threshold){
             card.style.transform='translateX(-100%)';
             card.style.opacity='0';
             setTimeout(function(){
@@ -716,7 +722,7 @@ function typeList(type){
           } else {
             card.style.transform='';bg.style.opacity='0';
           }
-          dx=0;
+          dx=0;swiping=false;
         });
       })(e.id,eiWrap,delBg,ei);
       // Left color bar
@@ -736,7 +742,7 @@ function typeList(type){
       var er=el('div','er');
       var eamt=el('div','',{fontSize:'15px',fontWeight:'800',color:TC[e.type],marginBottom:'6px'});eamt.textContent=fmt(e.amount);
       var abrow=el('div','abrow');
-      var editb=el('button','',{background:'none',border:'none',cursor:'pointer',fontSize:'13px',padding:'3px 6px',borderRadius:'6px',color:'#2563eb',background:'#eff6ff'});editb.textContent='✏️';
+      var editb=el('button','',{background:'#eff6ff',border:'none',cursor:'pointer',fontSize:'13px',padding:'3px 6px',borderRadius:'6px',color:'#2563eb'});editb.textContent='✏️';
       editb.addEventListener('click',(function(exp){return function(){ss({editId:exp.id,fc:exp.category,fa:String(exp.amount),fm:exp.meal||'',fn:exp.note||'',fd:exp.date,showModal:true,modalType:exp.type});};})(e));
       var delb=el('button','',{background:'#fef2f2',border:'none',cursor:'pointer',fontSize:'13px',padding:'3px 6px',borderRadius:'6px',color:'#dc2626'});delb.textContent='🗑️';
       delb.addEventListener('click',(function(eid){return function(){if(confirm('Delete?')){saveExp(S.expenses.filter(function(x){return x.id!==eid;}));render();}};})(e.id));
@@ -1052,25 +1058,77 @@ function renderInsights(){
     var a=document.createElement('a');a.href=URL.createObjectURL(blob);
     a.download='expense-tracker-backup-'+new Date().toISOString().split('T')[0]+'.json';a.click();
   });
-  // WhatsApp share button
-  var waBtn=el('button','',{padding:'6px 11px',background:'#f0fdf4',border:'1.5px solid #86efac',color:'#16a34a',borderRadius:'9px',fontSize:'12px',fontWeight:'700',cursor:'pointer',fontFamily:'inherit'});
-  waBtn.textContent='📱 Share';
-  waBtn.addEventListener('click',function(){
+  // WhatsApp share buttons - Personal & Room separate
+  function waShare(type){
     var fil2=S.expenses.filter(function(e){var d=new Date(e.date);return d.getMonth()===S.month&&d.getFullYear()===S.year;});
-    var p2=fil2.filter(function(e){return e.type==='personal';}).reduce(function(a,b){return a+b.amount;},0);
-    var r2=fil2.filter(function(e){return e.type==='room';}).reduce(function(a,b){return a+b.amount;},0);
-    var i2=fil2.filter(function(e){return e.type==='investment';}).reduce(function(a,b){return a+b.amount;},0);
-    var total2=p2+r2+i2;
     var lmDate=new Date(S.year,S.month-1,1);
     var lmFil=S.expenses.filter(function(e){var d=new Date(e.date);return d.getMonth()===lmDate.getMonth()&&d.getFullYear()===lmDate.getFullYear();});
-    var lmTotal=lmFil.reduce(function(a,b){return a+b.amount;},0);
-    var diff2=total2-lmTotal;
-    var pct2=lmTotal>0?Math.round((diff2/lmTotal)*100):0;
-    var msg='💰 *Expense Summary - '+MO[S.month]+' '+S.year+'*\n\n'+'👤 Personal: *'+fmt(p2)+'*\n'+'🏠 Room: *'+fmt(r2)+'*\n'+'📈 Invested: *'+fmt(i2)+'*\n'+'-------------\n'+'💵 Total: *'+fmt(total2)+'*'+(lmTotal>0?'\n\n'+(diff2>0?'📈 Up ':'📉 Down ')+(diff2>0?'+':'-')+Math.abs(pct2)+'% vs last month':'')+'\n\n_Tracked via Expense Tracker App_';
-    var url='https://wa.me/?text='+encodeURIComponent(msg);
-    window.open(url,'_blank');
-  });
-  ap(iorow,expAllBtn,impAllBtn,waBtn,impAllInput);
+    var msg='';
+    if(type==='personal'){
+      var p2=fil2.filter(function(e){return e.type==='personal';}).reduce(function(a,b){return a+b.amount;},0);
+      var lmP=lmFil.filter(function(e){return e.type==='personal';}).reduce(function(a,b){return a+b.amount;},0);
+      var dP=p2-lmP;var pctP=lmP>0?Math.round((dP/lmP)*100):0;
+      // Category breakdown
+      var catMap={};
+      fil2.filter(function(e){return e.type==='personal';}).forEach(function(e){catMap[e.category]=(catMap[e.category]||0)+e.amount;});
+      var catLines=Object.keys(catMap).sort(function(a,b){return catMap[b]-catMap[a];}).slice(0,5).map(function(id){return gc(id).i+' '+gc(id).l+': *'+fmt(catMap[id])+'*';}).join('\n');
+      msg='👤 *Personal Expenses - '+MO[S.month]+' '+S.year+'*\n\n';
+      msg+='💵 *Total: '+fmt(p2)+'*\n\n';
+      msg+='📊 *Top Categories:*\n'+catLines+'\n\n';
+      msg+='-------------\n';
+      if(lmP>0)msg+=(dP>0?'📈 Up ':'📉 Down ')+(dP>0?'+':'')+pctP+'% vs last month\n';
+      msg+='\n_Tracked via Expense Tracker App_';
+    } else if(type==='room'){
+      var r2=fil2.filter(function(e){return e.type==='room';}).reduce(function(a,b){return a+b.amount;},0);
+      var lmR=lmFil.filter(function(e){return e.type==='room';}).reduce(function(a,b){return a+b.amount;},0);
+      var dR=r2-lmR;var pctR=lmR>0?Math.round((dR/lmR)*100):0;
+      var bT2=S.partners.reduce(function(a,p){return a+(Number(p.paid)||0);},0);
+      var catMapR={};
+      fil2.filter(function(e){return e.type==='room';}).forEach(function(e){catMapR[e.category]=(catMapR[e.category]||0)+e.amount;});
+      var catLinesR=Object.keys(catMapR).sort(function(a,b){return catMapR[b]-catMapR[a];}).slice(0,5).map(function(id){return gc(id).i+' '+gc(id).l+': *'+fmt(catMapR[id])+'*';}).join('\n');
+      msg='🏠 *Room Expenses - '+MO[S.month]+' '+S.year+'*\n\n';
+      msg+='💵 *Total Spent: '+fmt(r2)+'*\n';
+      if(bT2>0)msg+='💰 Budget: '+fmt(bT2)+' | '+(r2>bT2?'🚨 Over by '+fmt(r2-bT2):'✅ Remaining '+fmt(bT2-r2))+'\n';
+      msg+='\n📊 *Breakdown:*\n'+catLinesR+'\n\n';
+      // Partner settlement
+      if(S.partners.length>0&&r2>0){
+        var fairShare2=r2/S.partners.length;
+        msg+='👥 *Settlement:*\n';
+        S.partners.forEach(function(p){
+          var paid2=Number(p.paid)||0;var net2=paid2-fairShare2;
+          msg+=p.name+': '+(net2>0.5?'↩ Return '+fmt(Math.round(net2)):net2<-0.5?'↗ Pay '+fmt(Math.round(Math.abs(net2))):'✓ Settled')+'\n';
+        });
+        msg+='\n';
+      }
+      if(lmR>0)msg+=(dR>0?'📈 Up ':'📉 Down ')+(dR>0?'+':'')+pctR+'% vs last month\n';
+      msg+='\n_Tracked via Expense Tracker App_';
+    } else {
+      // Combined
+      var p3=fil2.filter(function(e){return e.type==='personal';}).reduce(function(a,b){return a+b.amount;},0);
+      var r3=fil2.filter(function(e){return e.type==='room';}).reduce(function(a,b){return a+b.amount;},0);
+      var i3=fil2.filter(function(e){return e.type==='investment';}).reduce(function(a,b){return a+b.amount;},0);
+      var total3=p3+r3+i3;
+      var lmTotal3=lmFil.reduce(function(a,b){return a+b.amount;},0);
+      var diff3b=total3-lmTotal3;var pct3b=lmTotal3>0?Math.round((diff3b/lmTotal3)*100):0;
+      msg='💰 *Expense Summary - '+MO[S.month]+' '+S.year+'*\n\n'+'👤 Personal: *'+fmt(p3)+'*\n'+'🏠 Room: *'+fmt(r3)+'*\n'+'📈 Invested: *'+fmt(i3)+'*\n'+'-------------\n'+'💵 Total: *'+fmt(total3)+'*'+(lmTotal3>0?'\n\n'+(diff3b>0?'📈 Up ':'📉 Down ')+(diff3b>0?'+':'-')+Math.abs(pct3b)+'% vs last month':'')+'\n\n_Tracked via Expense Tracker App_';
+    }
+    window.open('https://wa.me/?text='+encodeURIComponent(msg),'_blank');
+  }
+  // WA buttons row
+  var waRow=el('div','',{display:'flex',gap:'5px'});
+  var waBtnP=el('button','',{fontFamily:'inherit'});
+  waBtnP.style.cssText='background:#f0fdf4;border:1.5px solid #86efac;color:#16a34a;border-radius:9px;padding:5px 8px;font-size:11px;font-weight:700;cursor:pointer';
+  waBtnP.textContent='📱 Personal';waBtnP.addEventListener('click',function(){waShare('personal');});
+  var waBtnR=el('button','',{fontFamily:'inherit'});
+  waBtnR.style.cssText='background:#f0fdf4;border:1.5px solid #86efac;color:#16a34a;border-radius:9px;padding:5px 8px;font-size:11px;font-weight:700;cursor:pointer';
+  waBtnR.textContent='📱 Room';waBtnR.addEventListener('click',function(){waShare('room');});
+  var waBtnAll=el('button','',{fontFamily:'inherit'});
+  waBtnAll.style.cssText='background:#f0fdf4;border:1.5px solid #86efac;color:#16a34a;border-radius:9px;padding:5px 8px;font-size:11px;font-weight:700;cursor:pointer';
+  waBtnAll.textContent='📱 All';waBtnAll.addEventListener('click',function(){waShare('all');});
+  ap(waRow,waBtnP,waBtnR,waBtnAll);
+  ap(iorow,expAllBtn,impAllBtn,impAllInput);
+  ap(wrap,ap(el('div','',{marginBottom:'8px'}),iorow));
+  ap(wrap,waRow);
   expAllBtn.addEventListener('click',function(){
     var allData={expenses:S.expenses,roomBudget:S.rb,partners:S.partners,exportedAt:new Date().toISOString()};
     var blob=new Blob([JSON.stringify(allData,null,2)],{type:'application/json'});
@@ -1986,13 +2044,50 @@ function renderMore(){
 
   // ── EMI TRACKER ──
   else if(tab==='emi'){
+    // Header with Add + Export + Import
     var emiHdr=el('div','',{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'10px'});
     ap(emiHdr,ap(el('div','',{fontSize:'16px',fontWeight:'800',color:'var(--txt)'}),'💳 EMI Tracker'));
+    var emiActions=el('div','',{display:'flex',gap:'6px'});
+
+    // Export EMI
+    var emiExpBtn=el('button','',{fontFamily:'inherit'});
+    emiExpBtn.style.cssText='background:#eff6ff;border:1.5px solid #93c5fd;color:#2563eb;border-radius:9px;padding:6px 10px;font-size:11px;font-weight:700;cursor:pointer';
+    emiExpBtn.textContent='⬇️ Export';
+    emiExpBtn.addEventListener('click',function(){
+      var data={emis:S.emis,exportedAt:new Date().toISOString()};
+      var a=document.createElement('a');
+      a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
+      a.download='emi-backup-'+new Date().toISOString().split('T')[0]+'.json';a.click();
+    });
+
+    // Import EMI
+    var emiImpInput=el('input');emiImpInput.type='file';emiImpInput.accept='.json';emiImpInput.style.display='none';
+    emiImpInput.addEventListener('change',function(e){
+      var file=e.target.files[0];if(!file)return;
+      var reader=new FileReader();
+      reader.onload=function(ev){
+        try{
+          var d=JSON.parse(ev.target.result);
+          if(d.emis&&Array.isArray(d.emis)){
+            if(confirm('Import '+d.emis.length+' EMIs? This will replace current EMI data.')){
+              saveEmis(d.emis);render();alert('EMIs imported!');
+            }
+          } else {alert('Invalid EMI backup file!');}
+        }catch(err){alert('Error reading file!');}
+      };reader.readAsText(file);
+    });
+    var emiImpBtn=el('button','',{fontFamily:'inherit'});
+    emiImpBtn.style.cssText='background:#f0fdf4;border:1.5px solid #86efac;color:#16a34a;border-radius:9px;padding:6px 10px;font-size:11px;font-weight:700;cursor:pointer';
+    emiImpBtn.textContent='⬆️ Import';
+    emiImpBtn.addEventListener('click',function(){emiImpInput.click();});
+
     var addEmiBt=el('button','',{fontFamily:'inherit'});
-    addEmiBt.style.cssText='background:linear-gradient(135deg,#6366f1,#8b5cf6);color:#fff;border:none;border-radius:10px;padding:8px 14px;font-size:12px;font-weight:700;cursor:pointer';
-    addEmiBt.textContent='+ Add EMI';
+    addEmiBt.style.cssText='background:linear-gradient(135deg,#6366f1,#8b5cf6);color:#fff;border:none;border-radius:9px;padding:6px 10px;font-size:11px;font-weight:700;cursor:pointer';
+    addEmiBt.textContent='+ Add';
     addEmiBt.addEventListener('click',function(){ss({showEMIModal:true});});
-    ap(emiHdr,addEmiBt);ap(wrap,emiHdr);
+
+    ap(emiActions,emiExpBtn,emiImpBtn,emiImpInput,addEmiBt);
+    ap(emiHdr,emiActions);ap(wrap,emiHdr);
 
     // EMI Modal
     if(S.showEMIModal){
@@ -2001,51 +2096,28 @@ function renderMore(){
       var mod2=el('div','modal');
       ap(mod2,el('div','modal-handle'));
       ap(mod2,ap(el('div','',{fontSize:'16px',fontWeight:'800',marginBottom:'16px'}),'Add EMI / Loan'));
-
-      // Loan Name
       ap(mod2,ap(el('div','fl'),'Loan Name'));
-      var ename2=el('input','tin');ename2.placeholder='e.g. Car Loan, Home Loan, Personal Loan';ap(mod2,ename2);
-
-      // EMI Amount
+      var ename2=el('input','tin');ename2.placeholder='e.g. Car Loan, Home Loan';ap(mod2,ename2);
       ap(mod2,ap(el('div','fl'),'Monthly EMI (₹)'));
       var eamt2=el('input','tin');eamt2.type='number';eamt2.placeholder='e.g. 15000';ap(mod2,eamt2);
-
-      // Total Tenure
       ap(mod2,ap(el('div','fl'),'Total Tenure (months)'));
       var etotal2=el('input','tin');etotal2.type='number';etotal2.placeholder='e.g. 24';ap(mod2,etotal2);
-
-      // Remaining Months
       ap(mod2,ap(el('div','fl'),'Months Remaining'));
       var erem2=el('input','tin');erem2.type='number';erem2.placeholder='e.g. 18';ap(mod2,erem2);
-
-      // Auto-calculate hint
+      ap(mod2,ap(el('div','fl'),'Interest Rate (% per year) — optional'));
+      var erate=el('input','tin');erate.type='number';erate.placeholder='e.g. 12';erate.step='0.1';ap(mod2,erate);
       var hint=el('div','',{fontSize:'11px',color:'var(--txt3)',background:'var(--inp)',borderRadius:'8px',padding:'8px 10px',marginBottom:'14px'});
-      hint.textContent='💡 Paid months = Total - Remaining will be auto-calculated';
-      ap(mod2,hint);
-
-      // Due Date
+      hint.textContent='💡 Paid = Total - Remaining (auto calculated)';ap(mod2,hint);
       ap(mod2,ap(el('div','fl'),'Next Due Date'));
       var edate2=el('input','tin');edate2.type='date';edate2.value=new Date().toISOString().split('T')[0];ap(mod2,edate2);
-
       var saveEmiBt2=el('button','sbtn');saveEmiBt2.style.background='#6366f1';saveEmiBt2.textContent='Save EMI';
       saveEmiBt2.addEventListener('click',function(){
-        var nm=ename2.value.trim();
-        var amt=Number(eamt2.value)||0;
-        var total=Number(etotal2.value)||0;
-        var rem=Number(erem2.value)||0;
+        var nm=ename2.value.trim(),amt=Number(eamt2.value)||0,total=Number(etotal2.value)||0,rem=Number(erem2.value)||0,rate=Number(erate.value)||0;
         if(!nm){alert('Enter loan name');ename2.focus();return;}
         if(!amt){alert('Enter EMI amount');eamt2.focus();return;}
         if(!total){alert('Enter total tenure');etotal2.focus();return;}
-        if(rem>total){alert('Remaining cannot be more than total tenure');return;}
-        var newEmi={
-          id:Date.now(),name:nm,
-          emi:amt,
-          totalMonths:total,
-          monthsLeft:rem,
-          dueDate:edate2.value,
-          active:true
-        };
-        saveEmis(S.emis.concat([newEmi]));
+        if(rem>total){alert('Remaining cannot exceed total tenure');return;}
+        saveEmis(S.emis.concat([{id:Date.now(),name:nm,emi:amt,totalMonths:total,monthsLeft:rem,rate:rate,dueDate:edate2.value,active:true}]));
         ss({showEMIModal:false});
       });
       ap(mod2,saveEmiBt2);ap(ov2,mod2);ap(wrap,ov2);
@@ -2055,39 +2127,105 @@ function renderMore(){
       var emp3=el('div','card',{textAlign:'center',padding:'32px 16px',color:'var(--txt3)'});
       ap(emp3,ap(el('div','',{fontSize:'36px',marginBottom:'8px'}),'💳'));
       ap(emp3,ap(el('div','',{fontSize:'14px',fontWeight:'700',color:'var(--txt2)',marginBottom:'4px'}),'No EMIs tracked'));
-      ap(emp3,ap(el('div','',{fontSize:'12px'}),'Tap + Add EMI to track your loans'));
+      ap(emp3,ap(el('div','',{fontSize:'12px'}),'Add your loans and EMIs to track them'));
       ap(wrap,emp3);
     } else {
       var totalMonthlyEMI=0,totalNeedToPay=0,totalAlreadyPaid=0;
 
+      // ── SMART SUGGESTIONS ──
+      var activeEmis=S.emis.filter(function(e){return e.active&&(e.monthsLeft||0)>0;});
+      if(activeEmis.length>1){
+        var sugCard=el('div','card',{background:'linear-gradient(135deg,#eff6ff,#f5f3ff)',border:'1.5px solid #c7d2fe'});
+        ap(sugCard,ap(el('div','sec-lbl',{color:'#6366f1'}),'🧠 Smart Payoff Suggestion'));
+
+        // Avalanche method - highest interest/EMI first
+        var sortedByEmi=activeEmis.slice().sort(function(a,b){return b.emi-a.emi;});
+        var sortedByMonths=activeEmis.slice().sort(function(a,b){return (a.monthsLeft||0)-(b.monthsLeft||0);});
+        var sortedByRate=activeEmis.slice().sort(function(a,b){return (b.rate||0)-(a.rate||0);});
+
+        var suggestions=[
+          {
+            method:'🔥 Avalanche Method',
+            subtitle:'Pay highest EMI first — saves most money',
+            loan:sortedByEmi[0],
+            color:'#6366f1',
+            bg:'#eff6ff',
+            why:'Highest monthly burden: '+fmt(sortedByEmi[0].emi)+'/month'
+          },
+          {
+            method:'❄️ Snowball Method',
+            subtitle:'Pay smallest remaining first — fastest win',
+            loan:sortedByMonths[0],
+            color:'#0ea5e9',
+            bg:'#eff9ff',
+            why:'Closes in just '+sortedByMonths[0].monthsLeft+' months'
+          }
+        ];
+
+        // Add rate-based if rates are available
+        var hasRates=activeEmis.some(function(e){return (e.rate||0)>0;});
+        if(hasRates&&sortedByRate[0].rate>0){
+          suggestions.unshift({
+            method:'💰 Highest Interest First',
+            subtitle:'Pay highest interest rate first — mathematically best',
+            loan:sortedByRate[0],
+            color:'#ef4444',
+            bg:'#fef2f2',
+            why:'Interest rate: '+sortedByRate[0].rate+'% per year'
+          });
+        }
+
+        suggestions.forEach(function(sug,si){
+          var srow=el('div','',{background:sug.bg,borderRadius:'10px',padding:'10px 12px',marginBottom:si<suggestions.length-1?'8px':'0'});
+          var stop=el('div','',{display:'flex',justifyContent:'space-between',alignItems:'flex-start',marginBottom:'4px'});
+          var sleft=el('div');
+          ap(sleft,ap(el('div','',{fontSize:'12px',fontWeight:'800',color:sug.color}),sug.method));
+          ap(sleft,ap(el('div','',{fontSize:'10px',color:'var(--txt3)',marginTop:'1px'}),sug.subtitle));
+          var sright=el('div','',{textAlign:'right',flexShrink:'0',marginLeft:'8px'});
+          ap(sright,ap(el('div','',{fontSize:'13px',fontWeight:'800',color:sug.color}),sug.loan.name));
+          ap(stop,sleft,sright);
+          ap(srow,stop,ap(el('div','',{fontSize:'10px',color:'var(--txt3)',background:'rgba(255,255,255,0.7)',borderRadius:'6px',padding:'3px 8px',display:'inline-block'}),sug.why));
+          ap(sugCard,srow);
+        });
+
+        // Payoff tip
+        var tipBox=el('div','',{marginTop:'10px',padding:'8px 10px',background:'rgba(255,255,255,0.7)',borderRadius:'8px',fontSize:'11px',color:'#4f46e5',fontWeight:'600'});
+        tipBox.textContent='💡 Focus extra money on one loan at a time while paying minimums on others';
+        ap(sugCard,tipBox);ap(wrap,sugCard);
+      }
+
+      // ── INDIVIDUAL EMI CARDS ──
       S.emis.forEach(function(emi){
         if(!emi.active)return;
         var paidMonths=(emi.totalMonths||0)-(emi.monthsLeft||0);
         var needToPay=emi.emi*(emi.monthsLeft||0);
         var alreadyPaid=emi.emi*paidMonths;
-        totalMonthlyEMI+=emi.emi;
-        totalNeedToPay+=needToPay;
-        totalAlreadyPaid+=alreadyPaid;
+        totalMonthlyEMI+=emi.emi;totalNeedToPay+=needToPay;totalAlreadyPaid+=alreadyPaid;
+
+        // Payoff date
+        var payoffDate='';
+        if(emi.monthsLeft>0){
+          var pd=new Date();pd.setMonth(pd.getMonth()+Number(emi.monthsLeft));
+          payoffDate=MO[pd.getMonth()]+' '+pd.getFullYear();
+        }
 
         var ec=el('div','emi-card');
-
-        // Header - name + EMI amount
+        // Header
         var eHdr=el('div','',{display:'flex',justifyContent:'space-between',alignItems:'flex-start',marginBottom:'12px'});
         var eLeft=el('div');
         ap(eLeft,ap(el('div','',{fontSize:'15px',fontWeight:'800',color:'#4f46e5'}),emi.name));
-        ap(eLeft,ap(el('div','',{fontSize:'11px',color:'var(--txt3)',marginTop:'3px'}),'Due: '+emi.dueDate));
+        var subInfo='Due: '+emi.dueDate;
+        if(emi.rate)subInfo+=' · '+emi.rate+'% p.a.';
+        ap(eLeft,ap(el('div','',{fontSize:'11px',color:'var(--txt3)',marginTop:'3px'}),subInfo));
+        if(payoffDate)ap(eLeft,ap(el('div','',{fontSize:'11px',color:'#10b981',fontWeight:'700',marginTop:'3px'}),'🎯 Payoff: '+payoffDate));
         var eRight=el('div','',{textAlign:'right'});
         ap(eRight,ap(el('div','',{fontSize:'11px',color:'var(--txt3)',marginBottom:'2px'}),'Monthly EMI'));
         ap(eRight,ap(el('div','',{fontSize:'20px',fontWeight:'900',color:'#6366f1'}),fmt(emi.emi)));
         ap(eHdr,eLeft,eRight);ap(ec,eHdr);
 
-        // 3 key stats
+        // 3 stats
         var statsGrid=el('div','',{display:'grid',gridTemplateColumns:'1fr 1fr 1fr',gap:'8px',marginBottom:'12px'});
-        [
-          ['✅ Paid',String(paidMonths)+' mo','#10b981'],
-          ['⏳ Remaining',String(emi.monthsLeft||0)+' mo','#f97316'],
-          ['📅 Total',String(emi.totalMonths||0)+' mo','#6366f1']
-        ].forEach(function(it){
+        [['✅ Paid',String(paidMonths)+' mo','#10b981'],['⏳ Left',String(emi.monthsLeft||0)+' mo','#f97316'],['📅 Total',String(emi.totalMonths||0)+' mo','#6366f1']].forEach(function(it){
           var sb=el('div','',{background:'var(--surface2)',borderRadius:'10px',padding:'8px 6px',textAlign:'center',border:'1.5px solid var(--border)'});
           ap(sb,ap(el('div','',{fontSize:'9px',color:'var(--txt3)',fontWeight:'700',textTransform:'uppercase',marginBottom:'3px'}),it[0]));
           ap(sb,ap(el('div','',{fontSize:'14px',fontWeight:'800',color:it[2]}),it[1]));
@@ -2097,10 +2235,7 @@ function renderMore(){
 
         // Amount breakdown
         var amtGrid=el('div','',{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'8px',marginBottom:'12px'});
-        [
-          ['💰 Already Paid',fmt(alreadyPaid),'#10b981','#f0fdf4','#86efac'],
-          ['🔴 Need to Pay',fmt(needToPay),'#ef4444','#fef2f2','#fca5a5']
-        ].forEach(function(it){
+        [['💰 Already Paid',fmt(alreadyPaid),'#10b981','#f0fdf4','#86efac'],['🔴 Need to Pay',fmt(needToPay),'#ef4444','#fef2f2','#fca5a5']].forEach(function(it){
           var sb=el('div','',{background:it[3],borderRadius:'10px',padding:'10px',textAlign:'center',border:'1.5px solid '+it[4]});
           ap(sb,ap(el('div','',{fontSize:'10px',fontWeight:'700',color:it[2],marginBottom:'4px'}),it[0]));
           ap(sb,ap(el('div','',{fontSize:'16px',fontWeight:'900',color:it[2]}),it[1]));
@@ -2111,64 +2246,145 @@ function renderMore(){
         // Progress bar
         if(emi.totalMonths>0){
           var paidPct=Math.round((paidMonths/emi.totalMonths)*100);
-          var prow3=el('div','',{marginBottom:'6px'});
           var pTop=el('div','',{display:'flex',justifyContent:'space-between',fontSize:'11px',color:'var(--txt3)',marginBottom:'5px'});
-          ap(pTop,ap(el('span'),'Progress: '+paidPct+'% paid'),ap(el('span'),paidMonths+' of '+emi.totalMonths+' months'));
-          var pBar=el('div','',{height:'10px',background:'var(--border)',borderRadius:'6px',overflow:'hidden',position:'relative'});
+          ap(pTop,ap(el('span'),'Progress: '+paidPct+'% paid'),ap(el('span'),paidMonths+'/'+emi.totalMonths+' months'));
+          var pBar=el('div','',{height:'10px',background:'var(--border)',borderRadius:'6px',overflow:'hidden'});
           var pFill=el('div','',{height:'100%',borderRadius:'6px',background:'linear-gradient(90deg,#10b981,#34d399)',width:paidPct+'%',transition:'width .5s'});
-          ap(pBar,pFill);
-          addTip(pBar,'Paid: '+paidPct+'% ('+paidMonths+' months)');
-          ap(prow3,pTop,pBar);ap(ec,prow3);
+          addTip(pBar,'Paid: '+paidPct+'% ('+paidMonths+' of '+emi.totalMonths+' months)');
+          ap(pBar,pFill);ap(ec,pTop,pBar);
         }
 
-        // Edit months remaining + Delete
-        var btnRow=el('div','',{display:'flex',gap:'8px',marginTop:'8px'});
-
-        // Quick update remaining months
-        var updWrap=el('div','',{display:'flex',gap:'6px',flex:'1',alignItems:'center'});
+        // Update + Delete
+        var btnRow=el('div','',{display:'flex',gap:'8px',marginTop:'10px',alignItems:'center'});
         var updLbl=el('div','',{fontSize:'11px',color:'var(--txt3)',flexShrink:'0'});updLbl.textContent='Update remaining:';
-        var updInp=el('input','',{fontFamily:'inherit'});
-        updInp.style.cssText='width:55px;background:var(--inp);border:1.5px solid var(--border);border-radius:8px;padding:5px 8px;font-size:12px;font-weight:700;color:var(--txt);outline:none;text-align:center';
-        updInp.type='number';updInp.value=emi.monthsLeft||0;updInp.min='0';updInp.max=emi.totalMonths||99;
+        var updInp=el('input','');
+        updInp.style.cssText='width:52px;background:var(--inp);border:1.5px solid var(--border);border-radius:8px;padding:5px 8px;font-size:12px;font-weight:700;color:var(--txt);outline:none;text-align:center;font-family:inherit';
+        updInp.type='number';updInp.value=emi.monthsLeft||0;
         var updBtn=el('button','',{fontFamily:'inherit'});
-        updBtn.style.cssText='background:#6366f1;color:#fff;border:none;border-radius:8px;padding:5px 10px;font-size:12px;font-weight:700;cursor:pointer';
+        updBtn.style.cssText='background:#6366f1;color:#fff;border:none;border-radius:8px;padding:6px 10px;font-size:12px;font-weight:700;cursor:pointer';
         updBtn.textContent='Update';
         updBtn.addEventListener('click',(function(eid){return function(){
-          var newRem=Number(updInp.value)||0;
-          saveEmis(S.emis.map(function(x){return x.id===eid?Object.assign({},x,{monthsLeft:newRem}):x;}));
-          render();
+          var nr=Number(updInp.value)||0;
+          saveEmis(S.emis.map(function(x){return x.id===eid?Object.assign({},x,{monthsLeft:nr}):x;}));render();
         };})(emi.id));
-        ap(updWrap,updLbl,updInp,updBtn);
-
+        // Mark as Paid (close EMI)
+        var paidBtn=el('button','',{fontFamily:'inherit'});
+        paidBtn.style.cssText='background:#f0fdf4;border:1.5px solid #86efac;color:#16a34a;border-radius:8px;padding:6px 10px;font-size:11px;cursor:pointer;font-weight:700';
+        paidBtn.textContent='✅ Fully Paid';
+        paidBtn.addEventListener('click',(function(eid,enm){return function(){
+          if(confirm('Mark "'+enm+'" as fully paid? This will set remaining months to 0.')){
+            saveEmis(S.emis.map(function(x){return x.id===eid?Object.assign({},x,{monthsLeft:0,active:false}):x;}));render();
+          }
+        };})(emi.id,emi.name));
         var delE=el('button','',{fontFamily:'inherit'});
-        delE.style.cssText='background:#fef2f2;border:1px solid #fca5a5;color:#dc2626;border-radius:8px;padding:5px 10px;font-size:11px;cursor:pointer;font-weight:600;flex-shrink:0';
+        delE.style.cssText='background:#fef2f2;border:1px solid #fca5a5;color:#dc2626;border-radius:8px;padding:6px 10px;font-size:11px;cursor:pointer;font-weight:600;flex-shrink:0';
         delE.textContent='Remove';
         delE.addEventListener('click',(function(eid){return function(){
           if(confirm('Remove this EMI?')){saveEmis(S.emis.filter(function(x){return x.id!==eid;}));render();}
         };})(emi.id));
-
-        ap(btnRow,updWrap,delE);ap(ec,btnRow);ap(wrap,ec);
+        ap(btnRow,updLbl,updInp,updBtn,paidBtn,delE);ap(ec,btnRow);ap(wrap,ec);
       });
 
-      // Summary card
+      // Completed EMIs
+      var completedEmis=S.emis.filter(function(e){return !e.active||e.monthsLeft===0;});
+      if(completedEmis.length>0){
+        var compCard=el('div','card',{background:'#f0fdf4',border:'1.5px solid #86efac'});
+        ap(compCard,ap(el('div','sec-lbl',{color:'#16a34a'}),'🎉 Completed EMIs'));
+        completedEmis.forEach(function(emi2){
+          var crow3=el('div','',{display:'flex',justifyContent:'space-between',alignItems:'center',padding:'8px 0',borderBottom:'1px solid rgba(134,239,172,0.4)'});
+          var cleft3=el('div');
+          ap(cleft3,ap(el('div','',{fontSize:'13px',fontWeight:'700',color:'#16a34a'}),'✅ '+emi2.name));
+          ap(cleft3,ap(el('div','',{fontSize:'11px',color:'#6b7280',marginTop:'2px'}),'Total paid: '+fmt(emi2.emi*(emi2.totalMonths||0))));
+          var restoreBtn=el('button','',{fontFamily:'inherit'});
+          restoreBtn.style.cssText='background:#fff;border:1px solid #86efac;color:#16a34a;border-radius:6px;padding:3px 8px;font-size:11px;cursor:pointer';
+          restoreBtn.textContent='Restore';
+          restoreBtn.addEventListener('click',(function(eid){return function(){
+            saveEmis(S.emis.map(function(x){return x.id===eid?Object.assign({},x,{active:true}):x;}));render();
+          };})(emi2.id));
+          ap(crow3,cleft3,restoreBtn);ap(compCard,crow3);
+        });
+        ap(wrap,compCard);
+      }
+
+      // Finance Advisor
+      if(activeEmis.length>0){
+        var advCard=el('div','card',{background:'linear-gradient(135deg,#0f172a,#1e1b4b)',border:'1.5px solid #4f46e5'});
+        ap(advCard,ap(el('div','sec-lbl',{color:'#a5b4fc'}),'🤖 Finance Advisor'));
+
+        var totalEmiLoad=activeEmis.reduce(function(a,b){return a+b.emi;},0);
+        var totalOutstanding2=activeEmis.reduce(function(a,b){return a+(b.emi*(b.monthsLeft||0));},0);
+        var fastestClose=activeEmis.slice().sort(function(a,b){return (a.monthsLeft||0)-(b.monthsLeft||0);})[0];
+        var highestEmiLoan=activeEmis.slice().sort(function(a,b){return b.emi-a.emi;})[0];
+        var highestRateLoan=activeEmis.filter(function(e){return (e.rate||0)>0;}).sort(function(a,b){return b.rate-a.rate;})[0];
+        var income3=Number(S.income)||0;
+        var emiToIncomeRatio=income3>0?Math.round((totalEmiLoad/income3)*100):0;
+
+        var advices=[];
+
+        // EMI to income ratio advice
+        if(income3>0){
+          if(emiToIncomeRatio>50){
+            advices.push({icon:'🚨',color:'#f87171',title:'EMI Load Critical!',text:'Your EMIs are '+emiToIncomeRatio+'% of income. Ideal is <30%. You must close loans ASAP — cut all non-essential spending.'});
+          } else if(emiToIncomeRatio>30){
+            advices.push({icon:'⚠️',color:'#fbbf24',title:'EMI Load High',text:'EMIs are '+emiToIncomeRatio+'% of income. Try to bring it below 30% by pre-closing 1 loan soon.'});
+          } else {
+            advices.push({icon:'✅',color:'#34d399',title:'EMI Load Healthy',text:'EMIs are '+emiToIncomeRatio+'% of income. Good! But still focus on closing loans to become debt-free.'});
+          }
+        }
+
+        // Best loan to close first
+        if(highestRateLoan){
+          advices.push({icon:'💰',color:'#a5b4fc',title:'Close '+highestRateLoan.name+' First',text:'Highest interest rate ('+highestRateLoan.rate+'% p.a.) — costs you the most. Pay any extra money here to save maximum interest.'});
+        } else if(fastestClose.monthsLeft<=6){
+          advices.push({icon:'🏁',color:'#34d399',title:'Close '+fastestClose.name+' First!',text:'Only '+fastestClose.monthsLeft+' months left! Put any extra money here to finish it. Once closed, use that EMI amount ('+fmt(fastestClose.emi)+'/month) on next loan.'});
+        } else {
+          advices.push({icon:'🔥',color:'#fb923c',title:'Target: '+highestEmiLoan.name,text:'Highest EMI ('+fmt(highestEmiLoan.emi)+'/month). Close this first to free up maximum cash flow every month.'});
+        }
+
+        // Personal spending advice
+        var monthlyPersonal=S.expenses.filter(function(e){var d=new Date(e.date);return e.type==='personal'&&d.getMonth()===S.month&&d.getFullYear()===S.year;}).reduce(function(a,b){return a+b.amount;},0);
+        var subSpend=S.expenses.filter(function(e){var d=new Date(e.date);return ['subscriptions','youtube','ott','ai_sub'].indexOf(e.category)!==-1&&d.getMonth()===S.month&&d.getFullYear()===S.year;}).reduce(function(a,b){return a+b.amount;},0);
+        var entertainSpend=S.expenses.filter(function(e){var d=new Date(e.date);return e.category==='entertainment'&&d.getMonth()===S.month&&d.getFullYear()===S.year;}).reduce(function(a,b){return a+b.amount;},0);
+        var shoppingSpend=S.expenses.filter(function(e){var d=new Date(e.date);return e.category==='shopping'&&d.getMonth()===S.month&&d.getFullYear()===S.year;}).reduce(function(a,b){return a+b.amount;},0);
+
+        var avoidTotal=subSpend+entertainSpend+shoppingSpend;
+        if(avoidTotal>0){
+          advices.push({icon:'✂️',color:'#f87171',title:'Cut '+fmt(avoidTotal)+'/month',text:'Subscriptions ('+fmt(subSpend)+') + Entertainment ('+fmt(entertainSpend)+') + Shopping ('+fmt(shoppingSpend)+') — redirect this to EMI prepayment!'});
+        }
+
+        // Debt-free timeline
+        if(activeEmis.length>0){
+          var maxMonths=Math.max.apply(null,activeEmis.map(function(e){return e.monthsLeft||0;}));
+          var dfd=new Date();dfd.setMonth(dfd.getMonth()+maxMonths);
+          advices.push({icon:'🎯',color:'#34d399',title:'Debt-Free by '+MO[dfd.getMonth()]+' '+dfd.getFullYear(),text:activeEmis.length+' loans, '+maxMonths+' months remaining. Stay consistent and you will be debt-free! '+fmt(totalOutstanding2)+' total outstanding.'});
+        }
+
+        advices.forEach(function(adv){
+          var arow=el('div','',{display:'flex',gap:'10px',alignItems:'flex-start',padding:'10px 0',borderBottom:'1px solid rgba(255,255,255,0.08)'});
+          var aico=el('div','',{fontSize:'20px',flexShrink:'0'});aico.textContent=adv.icon;
+          var ainfo=el('div');
+          ap(ainfo,ap(el('div','',{fontSize:'12px',fontWeight:'800',color:adv.color,marginBottom:'3px'}),adv.title));
+          ap(ainfo,ap(el('div','',{fontSize:'11px',color:'rgba(255,255,255,0.65)',lineHeight:'1.5'}),adv.text));
+          ap(arow,aico,ainfo);ap(advCard,arow);
+        });
+        ap(wrap,advCard);
+      }
+
+      // Summary
       var emiSum=el('div','card');
       ap(emiSum,ap(el('div','sec-lbl'),'EMI Summary'));
       var esiGrid=el('div','',{display:'grid',gridTemplateColumns:'1fr 1fr 1fr',gap:'8px'});
-      [
-        ['Monthly EMI',fmt(totalMonthlyEMI),'#6366f1'],
-        ['Already Paid',fmt(totalAlreadyPaid),'#10b981'],
-        ['Need to Pay',fmt(totalNeedToPay),'#ef4444']
-      ].forEach(function(it){
+      [['Monthly EMI',fmt(totalMonthlyEMI),'#6366f1'],['Already Paid',fmt(totalAlreadyPaid),'#10b981'],['Need to Pay',fmt(totalNeedToPay),'#ef4444']].forEach(function(it){
         var sb=el('div','',{background:'var(--inp)',borderRadius:'10px',padding:'9px 8px',textAlign:'center',border:'1.5px solid var(--border)'});
         ap(sb,ap(el('div','',{fontSize:'9px',textTransform:'uppercase',color:'var(--txt3)',fontWeight:'700',marginBottom:'3px'}),it[0]));
-        ap(sb,ap(el('div','',{fontSize:'13px',fontWeight:'800',color:it[1]}),it[1]));
+        ap(sb,ap(el('div','',{fontSize:'13px',fontWeight:'800',color:it[2]}),it[1]));
         ap(esiGrid,sb);
       });
       ap(emiSum,esiGrid);ap(wrap,emiSum);
     }
   }
 
-  // ── RECURRING EXPENSES ──
+    // ── RECURRING EXPENSES ──
   else if(tab==='recurring'){
     var recHdr=el('div','',{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'10px'});
     ap(recHdr,ap(el('div','',{fontSize:'16px',fontWeight:'800',color:'var(--txt)'}),'🔄 Recurring'));
@@ -2960,6 +3176,55 @@ function renderPersonalExtra(){
   var avgNote2=el('div','',{fontSize:'11px',color:'var(--txt3)',textAlign:'center',display:'flex',justifyContent:'space-between'});
   ap(avgNote2,ap(el('span'),'3M avg: '+fmt(Math.round(l3avg))),ap(el('span'),'This month: '+fmt(aTotal)));
   ap(avgCard2,avgNote2);ap(wrap,avgCard2);
+
+  // ── LOAN FREE FOCUS ──
+  var activeEmis3=S.emis.filter(function(e){return e.active&&(e.monthsLeft||0)>0;});
+  if(activeEmis3.length>0){
+    var loanCard=el('div','card',{background:'linear-gradient(135deg,#fef2f2,#fff7ed)',border:'1.5px solid #fca5a5'});
+    ap(loanCard,ap(el('div','sec-lbl',{color:'#dc2626'}),'🎯 Become Loan-Free — What to Avoid'));
+    var totalEmiLoad2=activeEmis3.reduce(function(a,b){return a+b.emi;},0);
+    var avoidCats=[
+      {cats:['entertainment'],label:'Entertainment 🎬',tip:'Skip movies/events'},
+      {cats:['shopping'],label:'Shopping 🛍️',tip:'Avoid impulse buying'},
+      {cats:['subscriptions','youtube','ott','ai_sub'],label:'Subscriptions 📱',tip:'Cancel unused subs'},
+      {cats:['food_outside'],label:'Eating Out 🍽️',tip:'Cook at home more'},
+      {cats:['tea'],label:'Tea/Coffee ☕',tip:'Make at home'},
+    ];
+    var totalAvoidable=0;var avoidList=[];
+    avoidCats.forEach(function(ac){
+      var amt=aFil.filter(function(e){return ac.cats.indexOf(e.category)!==-1;}).reduce(function(a,b){return a+b.amount;},0);
+      if(amt>0){avoidList.push({label:ac.label,amt:amt,tip:ac.tip});totalAvoidable+=amt;}
+    });
+    if(totalAvoidable>0){
+      var avoidMsg=el('div','',{background:'rgba(220,38,38,0.08)',borderRadius:'8px',padding:'8px 10px',marginBottom:'12px',fontSize:'12px',fontWeight:'700',color:'#dc2626',textAlign:'center'});
+      avoidMsg.textContent='Save '+fmt(totalAvoidable)+'/month by cutting these!';ap(loanCard,avoidMsg);
+      avoidList.sort(function(a,b){return b.amt-a.amt;}).forEach(function(item){
+        var arow2=el('div','',{display:'flex',justifyContent:'space-between',alignItems:'center',padding:'7px 0',borderBottom:'1px solid rgba(252,165,165,0.3)'});
+        var aleft=el('div');
+        ap(aleft,ap(el('div','',{fontSize:'12px',fontWeight:'700',color:'#dc2626'}),item.label));
+        ap(aleft,ap(el('div','',{fontSize:'10px',color:'#9ca3af',marginTop:'1px'}),item.tip));
+        ap(arow2,aleft,ap(el('div','',{fontSize:'13px',fontWeight:'800',color:'#ef4444'}),fmt(item.amt)));ap(loanCard,arow2);
+      });
+      var fastestLoan=activeEmis3.slice().sort(function(a,b){return (a.monthsLeft||0)-(b.monthsLeft||0);})[0];
+      var projBox=el('div','',{background:'rgba(255,255,255,0.8)',borderRadius:'8px',padding:'10px',marginTop:'10px'});
+      ap(projBox,ap(el('div','',{fontSize:'11px',fontWeight:'700',color:'#dc2626',marginBottom:'4px'}),'Redirect '+fmt(totalAvoidable)+'/month to EMI:'));
+      ap(projBox,ap(el('div','',{fontSize:'12px',color:'#6b7280',marginBottom:'3px'}),'Annual extra: '+fmt(totalAvoidable*12)));
+      if(fastestLoan){var ms2=fastestLoan.emi>0?Math.floor(totalAvoidable/fastestLoan.emi):0;if(ms2>0)ap(projBox,ap(el('div','',{fontSize:'12px',color:'#16a34a',fontWeight:'700'}),'Close "'+fastestLoan.name+'" '+ms2+' months faster!'));}
+      ap(loanCard,projBox);
+    } else {
+      ap(loanCard,ap(el('div','',{fontSize:'12px',color:'#6b7280',textAlign:'center',padding:'8px'}),'No avoidable expenses this month. Great! 💪'));
+    }
+    var emiSumP=el('div','',{marginTop:'10px',padding:'8px 10px',background:'rgba(255,255,255,0.7)',borderRadius:'8px'});
+    ap(emiSumP,ap(el('div','',{fontSize:'11px',color:'#dc2626',fontWeight:'700',marginBottom:'4px'}),'Your EMI Commitments:'));
+    activeEmis3.forEach(function(emi4){
+      var erow4=el('div','',{display:'flex',justifyContent:'space-between',fontSize:'11px',padding:'3px 0'});
+      ap(erow4,ap(el('span','',{color:'#6b7280'}),emi4.name+' ('+emi4.monthsLeft+' mo left)'));
+      ap(erow4,ap(el('span','',{fontWeight:'700',color:'#dc2626'}),fmt(emi4.emi)+'/mo'));ap(emiSumP,erow4);
+    });
+    var totRow=el('div','',{display:'flex',justifyContent:'space-between',fontSize:'12px',paddingTop:'6px',marginTop:'4px',borderTop:'1px solid rgba(252,165,165,0.4)'});
+    ap(totRow,ap(el('span','',{fontWeight:'700',color:'#dc2626'}),'Total EMI Load'),ap(el('span','',{fontWeight:'900',color:'#dc2626'}),fmt(totalEmiLoad2)+'/mo'));
+    ap(emiSumP,totRow);ap(loanCard,emiSumP);ap(wrap,loanCard);
+  }
 
   return wrap;
 }
