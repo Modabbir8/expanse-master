@@ -692,8 +692,10 @@ function typeList(type){
       (function(eid,wrap,bg,card){
         var startX=0,startY=0,dx=0,swiping=false,threshold=70,blocked=false;
         card.addEventListener('touchstart',function(ev){
-          // Don't swipe if touching a button
-          blocked=ev.target.tagName==='BUTTON'||ev.target.closest('button')!==null;
+          // Don't swipe if touching a button or its child
+          var t=ev.target;
+          blocked=false;
+          while(t&&t!==card){if(t.tagName==='BUTTON'){blocked=true;break;}t=t.parentNode;}
           if(blocked)return;
           startX=ev.touches[0].clientX;startY=ev.touches[0].clientY;dx=0;swiping=false;
         },{passive:true});
@@ -1053,10 +1055,21 @@ function renderInsights(){
   var expAllBtn=el('button','',{padding:'6px 11px',background:'#eff6ff',border:'1.5px solid #93c5fd',color:'#2563eb',borderRadius:'9px',fontSize:'12px',fontWeight:'700',cursor:'pointer',fontFamily:'inherit'});
   expAllBtn.textContent='⬇️ Export';
   expAllBtn.addEventListener('click',function(){
-    var allData={expenses:S.expenses,roomBudget:S.rb,partners:S.partners,exportedAt:new Date().toISOString()};
+    var allData={
+      expenses:S.expenses,
+      roomBudget:S.rb,
+      partners:S.partners,
+      budgets:S.budgets,
+      emis:S.emis,
+      recurring:S.recurring,
+      customCats:S.customCats,
+      income:S.income,
+      exportedAt:new Date().toISOString(),
+      version:'2.0'
+    };
     var blob=new Blob([JSON.stringify(allData,null,2)],{type:'application/json'});
     var a=document.createElement('a');a.href=URL.createObjectURL(blob);
-    a.download='expense-tracker-backup-'+new Date().toISOString().split('T')[0]+'.json';a.click();
+    a.download='expense-tracker-full-backup-'+new Date().toISOString().split('T')[0]+'.json';a.click();
   });
   // WhatsApp share buttons - Personal & Room separate
   function waShare(type){
@@ -1130,10 +1143,21 @@ function renderInsights(){
   ap(wrap,ap(el('div','',{marginBottom:'8px'}),iorow));
   ap(wrap,waRow);
   expAllBtn.addEventListener('click',function(){
-    var allData={expenses:S.expenses,roomBudget:S.rb,partners:S.partners,exportedAt:new Date().toISOString()};
+    var allData={
+      expenses:S.expenses,
+      roomBudget:S.rb,
+      partners:S.partners,
+      budgets:S.budgets,
+      emis:S.emis,
+      recurring:S.recurring,
+      customCats:S.customCats,
+      income:S.income,
+      exportedAt:new Date().toISOString(),
+      version:'2.0'
+    };
     var blob=new Blob([JSON.stringify(allData,null,2)],{type:'application/json'});
     var a=document.createElement('a');a.href=URL.createObjectURL(blob);
-    a.download='expense-tracker-backup-'+new Date().toISOString().split('T')[0]+'.json';a.click();
+    a.download='expense-tracker-full-backup-'+new Date().toISOString().split('T')[0]+'.json';a.click();
   });
   // IMPORT ALL
   var impAllInput=el('input');impAllInput.type='file';impAllInput.accept='.json';impAllInput.style.display='none';
@@ -1144,14 +1168,25 @@ function renderInsights(){
       try{
         var d=JSON.parse(ev.target.result);
         if(d.expenses&&Array.isArray(d.expenses)){
-          if(confirm('This will replace ALL your current data. Continue?')){
+          var msg2='This will replace ALL current data:\n';
+          msg2+='• '+d.expenses.length+' expense entries\n';
+          if(d.emis)msg2+='• '+(d.emis.length)+' EMIs\n';
+          if(d.recurring)msg2+='• '+(d.recurring.length)+' recurring\n';
+          if(d.partners)msg2+='• '+(d.partners.length)+' room partners\n';
+          msg2+='\nContinue?';
+          if(confirm(msg2)){
             saveExp(d.expenses);
             if(d.partners&&Array.isArray(d.partners))savePrt(d.partners);
             if(d.roomBudget)saveRb(d.roomBudget);
-            alert('Data imported successfully! '+d.expenses.length+' entries loaded.');
+            if(d.budgets)saveBudgets(d.budgets);
+            if(d.emis&&Array.isArray(d.emis))saveEmis(d.emis);
+            if(d.recurring&&Array.isArray(d.recurring))saveRecurring(d.recurring);
+            if(d.customCats)saveCustomCats(d.customCats);
+            if(d.income)saveIncome(d.income);
+            alert('All data imported successfully!\n'+d.expenses.length+' entries loaded.');
             render();
           }
-        } else { alert('Invalid backup file!'); }
+        } else { alert('Invalid backup file! Make sure it is a full backup.'); }
       }catch(err){alert('Error reading file. Make sure it is a valid backup.');}
     };
     reader.readAsText(file);
@@ -2049,44 +2084,12 @@ function renderMore(){
     ap(emiHdr,ap(el('div','',{fontSize:'16px',fontWeight:'800',color:'var(--txt)'}),'💳 EMI Tracker'));
     var emiActions=el('div','',{display:'flex',gap:'6px'});
 
-    // Export EMI
-    var emiExpBtn=el('button','',{fontFamily:'inherit'});
-    emiExpBtn.style.cssText='background:#eff6ff;border:1.5px solid #93c5fd;color:#2563eb;border-radius:9px;padding:6px 10px;font-size:11px;font-weight:700;cursor:pointer';
-    emiExpBtn.textContent='⬇️ Export';
-    emiExpBtn.addEventListener('click',function(){
-      var data={emis:S.emis,exportedAt:new Date().toISOString()};
-      var a=document.createElement('a');
-      a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
-      a.download='emi-backup-'+new Date().toISOString().split('T')[0]+'.json';a.click();
-    });
-
-    // Import EMI
-    var emiImpInput=el('input');emiImpInput.type='file';emiImpInput.accept='.json';emiImpInput.style.display='none';
-    emiImpInput.addEventListener('change',function(e){
-      var file=e.target.files[0];if(!file)return;
-      var reader=new FileReader();
-      reader.onload=function(ev){
-        try{
-          var d=JSON.parse(ev.target.result);
-          if(d.emis&&Array.isArray(d.emis)){
-            if(confirm('Import '+d.emis.length+' EMIs? This will replace current EMI data.')){
-              saveEmis(d.emis);render();alert('EMIs imported!');
-            }
-          } else {alert('Invalid EMI backup file!');}
-        }catch(err){alert('Error reading file!');}
-      };reader.readAsText(file);
-    });
-    var emiImpBtn=el('button','',{fontFamily:'inherit'});
-    emiImpBtn.style.cssText='background:#f0fdf4;border:1.5px solid #86efac;color:#16a34a;border-radius:9px;padding:6px 10px;font-size:11px;font-weight:700;cursor:pointer';
-    emiImpBtn.textContent='⬆️ Import';
-    emiImpBtn.addEventListener('click',function(){emiImpInput.click();});
-
     var addEmiBt=el('button','',{fontFamily:'inherit'});
     addEmiBt.style.cssText='background:linear-gradient(135deg,#6366f1,#8b5cf6);color:#fff;border:none;border-radius:9px;padding:6px 10px;font-size:11px;font-weight:700;cursor:pointer';
     addEmiBt.textContent='+ Add';
     addEmiBt.addEventListener('click',function(){ss({showEMIModal:true});});
 
-    ap(emiActions,emiExpBtn,emiImpBtn,emiImpInput,addEmiBt);
+    ap(emiActions,addEmiBt);
     ap(emiHdr,emiActions);ap(wrap,emiHdr);
 
     // EMI Modal
@@ -2953,6 +2956,66 @@ function renderPersonalExtra(){
   wkNote.textContent='📌 '+winner+' cost '+fmt(winDiff)+' more this month';
   ap(wkdCard,compRow,wkNote);ap(wrap,wkdCard);
 
+  // ── SALARY BREAKDOWN ANALYSIS ──
+  if(inc4>0){
+    var salCard=el('div','card');
+    ap(salCard,ap(el('div','sec-lbl'),'💵 Salary Breakdown — '+MO[S.month]));
+
+    // Calculate all major deductions
+    var emiTotal5=S.emis.filter(function(e){return e.active&&(e.monthsLeft||0)>0;}).reduce(function(a,b){return a+b.emi;},0);
+    var roomContrib=S.partners.filter(function(p){return p.name&&p.paid;}).reduce(function(a,p){return a+(Number(p.paid)||0);},0);
+    // Find "You" partner if any
+    var myRoomPaid=roomContrib>0?roomContrib:0;
+    var roomExp=aFil.filter(function(e){return e.type==='room';}).reduce(function(a,b){return a+b.amount;},0)/Math.max(S.partners.length,1);
+
+    var fuelAmt=aFil.filter(function(e){return e.category==='fuel';}).reduce(function(a,b){return a+b.amount;},0);
+    var investAmt=S.expenses.filter(function(e){var d=new Date(e.date);return e.type==='investment'&&d.getMonth()===S.month&&d.getFullYear()===S.year;}).reduce(function(a,b){return a+b.amount;},0);
+    var personalSpend=aFil.reduce(function(a,b){return a+b.amount;},0);
+    var remaining=inc4-emiTotal5-myRoomPaid-personalSpend-investAmt;
+
+    var categories5=[
+      {label:'🏠 Room/Rent',amt:myRoomPaid||roomExp,color:'#0ea5e9',pct:0},
+      {label:'💳 EMI Payments',amt:emiTotal5,color:'#6366f1',pct:0},
+      {label:'⛽ Fuel',amt:fuelAmt,color:'#f97316',pct:0},
+      {label:'📈 Invested',amt:investAmt,color:'#10b981',pct:0},
+      {label:'🛍️ Personal Spend',amt:personalSpend,color:'#0ea5e9',pct:0},
+    ].filter(function(c){return c.amt>0;});
+
+    var allocated=categories5.reduce(function(a,b){return a+b.amt;},0);
+    var leftover=Math.max(0,inc4-allocated);
+    if(leftover>0)categories5.push({label:'💰 Remaining',amt:leftover,color:'#34d399',pct:0});
+
+    // Big income display
+    var incDisp=el('div','',{textAlign:'center',marginBottom:'14px'});
+    ap(incDisp,ap(el('div','',{fontSize:'11px',color:'var(--txt3)',fontWeight:'600',marginBottom:'4px'}),'Monthly Income'));
+    ap(incDisp,ap(el('div','',{fontSize:'30px',fontWeight:'900',color:'#10b981',letterSpacing:'-1px'}),fmt(inc4)));
+    ap(salCard,incDisp);
+
+    // Each category bar
+    categories5.forEach(function(cat5){
+      var pct5=inc4>0?Math.round((cat5.amt/inc4)*100):0;
+      var crow5=el('div','',{marginBottom:'10px'});
+      var ctop5=el('div','',{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'4px'});
+      ap(ctop5,ap(el('span','',{fontSize:'12px',fontWeight:'600',color:'var(--txt)'}),cat5.label));
+      var cright5=el('div','',{display:'flex',gap:'8px',alignItems:'center'});
+      ap(cright5,ap(el('span','',{fontSize:'11px',color:'var(--txt3)',fontWeight:'600'}),pct5+'%'),ap(el('span','',{fontSize:'13px',fontWeight:'800',color:cat5.color}),fmt(cat5.amt)));
+      ap(ctop5,cright5);
+      var cbar5=el('div','',{height:'8px',background:'var(--border)',borderRadius:'4px',overflow:'hidden'});
+      var cfill5=el('div','',{height:'100%',borderRadius:'4px',background:cat5.color,width:pct5+'%',cursor:'pointer'});
+      addTip(cfill5,cat5.label+': '+fmt(cat5.amt)+' ('+pct5+'%)');
+      ap(cbar5,cfill5);ap(crow5,ctop5,cbar5);ap(salCard,crow5);
+    });
+
+    // Summary insight
+    var savingsRate5=inc4>0?Math.round(((inc4-personalSpend-emiTotal5)/inc4)*100):0;
+    var insBox5=el('div','',{background:'var(--inp)',borderRadius:'10px',padding:'10px 12px',marginTop:'6px'});
+    var insColor5=savingsRate5>=20?'#10b981':savingsRate5>=10?'#f59e0b':'#ef4444';
+    ap(insBox5,ap(el('div','',{fontSize:'11px',color:'var(--txt3)',marginBottom:'4px'}),'Effective savings rate (excl. EMI & investments):'));
+    ap(insBox5,ap(el('div','',{fontSize:'20px',fontWeight:'900',color:insColor5}),savingsRate5+'%'));
+    ap(insBox5,ap(el('div','',{fontSize:'11px',color:'var(--txt3)',marginTop:'3px'}),savingsRate5>=20?'Great! You are saving well.':savingsRate5>=10?'Decent, but aim for 20%+.':'Warning: very low savings rate.'));
+    ap(salCard,insBox5);ap(wrap,salCard);
+  }
+
   // ── 2. FOOD BREAKDOWN ──
   var foodFil=aFil.filter(function(e){return e.category==='food_outside';});
   if(foodFil.length>0){
@@ -3226,10 +3289,41 @@ function renderPersonalExtra(){
     ap(emiSumP,totRow);ap(loanCard,emiSumP);ap(wrap,loanCard);
   }
 
+  // ── FINANCE ADVISOR ──
+  var faCard=el('div','card',{background:'linear-gradient(135deg,#0f172a,#1e1b4b)',border:'1.5px solid #4f46e5'});
+  ap(faCard,ap(el('div','sec-lbl',{color:'#a5b4fc'}),'🤖 Finance Advisor'));
+  var faAdvices=[];
+  var inc4=Number(S.income)||0;
+  var aSpend4=aFil.reduce(function(a,b){return a+b.amount;},0);
+  if(inc4>0){
+    var savPct4=Math.round(((inc4-aSpend4)/inc4)*100);
+    if(savPct4<0){faAdvices.push({icon:'🚨',color:'#f87171',title:'Spending More Than Income!',text:'You spent '+fmt(aSpend4)+' but earned '+fmt(inc4)+'. Cut expenses immediately.'});}
+    else if(savPct4<10){faAdvices.push({icon:'⚠️',color:'#fbbf24',title:'Very Low Savings ('+savPct4+'%)',text:'Ideal savings is 20%+. You are saving only '+fmt(inc4-aSpend4)+'. Cut non-essentials.'});}
+    else if(savPct4>=20){faAdvices.push({icon:'🎉',color:'#34d399',title:'Great Savings Rate ('+savPct4+'%)!',text:'You saved '+fmt(inc4-aSpend4)+' this month. Redirect to investments or EMI prepayment!'});}
+  }
+  var catMap4={};aFil.forEach(function(e){catMap4[e.category]=(catMap4[e.category]||0)+e.amount;});
+  var avoidable4=['entertainment','shopping','subscriptions','youtube','ott','ai_sub'];
+  var avoidSpend4=aFil.filter(function(e){return avoidable4.indexOf(e.category)!==-1;}).reduce(function(a,b){return a+b.amount;},0);
+  if(avoidSpend4>0){faAdvices.push({icon:'✂️',color:'#f87171',title:'Cut '+fmt(avoidSpend4)+'/month',text:'Avoidable spending. Annual savings potential: '+fmt(avoidSpend4*12)+'. Redirect to EMI or investments!'});}
+  var foodAmt4=catMap4['food_outside']||0;
+  if(foodAmt4>0&&aSpend4>0){var fp4=Math.round((foodAmt4/aSpend4)*100);if(fp4>35){faAdvices.push({icon:'🍽️',color:'#f97316',title:'Food is '+fp4+'% of Spending',text:fmt(foodAmt4)+' on eating out. Cook at home — save ~'+fmt(Math.round(foodAmt4*0.4))+'/month.'});}}
+  var activeEmis4=S.emis.filter(function(e){return e.active&&(e.monthsLeft||0)>0;});
+  var emiLoad4=activeEmis4.reduce(function(a,b){return a+b.emi;},0);
+  if(emiLoad4>0&&inc4>0){var emiPct4=Math.round((emiLoad4/inc4)*100);var freeCash=inc4-aSpend4-emiLoad4;faAdvices.push({icon:'💳',color:'#a5b4fc',title:'EMI is '+emiPct4+'% of Income',text:'EMI: '+fmt(emiLoad4)+'/mo. Free cash: '+fmt(Math.max(0,freeCash))+'.'+(freeCash<0?' WARNING: Deficit!':' Use it for EMI prepayment.')});}
+  if(avoidSpend4>0&&activeEmis4.length>0){var fastest4=activeEmis4.slice().sort(function(a,b){return (a.monthsLeft||0)-(b.monthsLeft||0);})[0];var extraMonths=fastest4.emi>0?Math.floor(avoidSpend4/fastest4.emi):0;if(extraMonths>0){faAdvices.push({icon:'🚀',color:'#34d399',title:'Close "'+fastest4.name+'" '+extraMonths+' Months Faster!',text:'Use saved '+fmt(avoidSpend4)+'/month for prepayment on this loan.'});}}
+  if(!faAdvices.length){faAdvices.push({icon:'💡',color:'#a5b4fc',title:'Set Income for Better Advice',text:'Go to Insights → Analytics → Set your monthly income to get personalized advice.'});}
+  faAdvices.forEach(function(adv){
+    var arow3=el('div','',{display:'flex',gap:'10px',alignItems:'flex-start',padding:'10px 0',borderBottom:'1px solid rgba(255,255,255,0.08)'});
+    ap(arow3,ap(el('div','',{fontSize:'20px',flexShrink:'0'}),adv.icon));
+    var ai=el('div');ap(ai,ap(el('div','',{fontSize:'12px',fontWeight:'800',color:adv.color,marginBottom:'3px'}),adv.title),ap(el('div','',{fontSize:'11px',color:'rgba(255,255,255,0.65)',lineHeight:'1.5'}),adv.text));
+    ap(arow3,ai);ap(faCard,arow3);
+  });
+  ap(wrap,faCard);
+
   return wrap;
 }
 
-function render(){barIdx=0;
+function render(){barIdx=0;;
   var app=document.getElementById('app');app.innerHTML='';
   app.appendChild(renderHeader());
   var main=el('main');
