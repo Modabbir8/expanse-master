@@ -262,12 +262,53 @@ var S={
   showModal:false,modalType:'personal',lcFilter:'1M',showEMIModal:false,showRecModal:false,
   income:gls('income',0),
   userName:gls('userName',''),
+  mfHoldings:gls('mfHoldings',[
+    {id:1,name:'Motilal Oswal ELSS Tax Saver',units:333.518,avgNav:58.29,curNav:64.469,code:''},
+    {id:2,name:'Nippon India Small Cap',units:35.999,avgNav:194.44,curNav:204.1843,code:'118778'},
+    {id:3,name:'Invesco India Mid Cap',units:30.14,avgNav:216.53,curNav:241.36,code:''},
+    {id:4,name:'Parag Parikh Flexi Cap',units:38.75,avgNav:90.32,curNav:91.30,code:'122639'}
+  ]),
   emiEditId:null,
   emiAlertsDismissed:gls('emiAlertsDismissed',{}),
+  goals:gls('goals',[]),
+  nwExtra:gls('nwExtra',{cash:0,otherAssets:0,otherLiab:0}),
+  insSearch:'',
   fa:'',fc:'',fm:'',fn:'',fd:new Date().toISOString().split('T')[0]
 };
 function saveBudgets(v){S.budgets=v;sls('budgets',v);}
 function saveEmis(v){S.emis=v;sls('emis',v);}
+function saveMF(v){S.mfHoldings=v;sls('mfHoldings',v);}
+function saveGoals(v){S.goals=v;sls('goals',v);}
+function saveNW(v){S.nwExtra=v;sls('nwExtra',v);}
+// Fetch latest NAV from api.mfapi.in for funds that have a scheme code (runs in user's browser)
+function refreshMFNav(){
+  var holds=(S.mfHoldings||[]).filter(function(h){return h.code;});
+  if(!holds.length){alert('No scheme codes set yet.\n\nTap ✏️ on a fund and add its mfapi code.\nFind codes at: api.mfapi.in/mf/search?q=fund+name');return;}
+  var overlay=document.createElement('div');
+  overlay.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,0.4);display:flex;align-items:center;justify-content:center;z-index:9999;font-family:inherit';
+  overlay.innerHTML='<div style="background:#fff;border-radius:14px;padding:20px 28px;font-size:14px;font-weight:700;color:#4f46e5">🔄 Fetching live NAV…</div>';
+  document.body.appendChild(overlay);
+  Promise.all(holds.map(function(h){
+    return fetch('https://api.mfapi.in/mf/'+h.code+'/latest').then(function(r){return r.json();}).then(function(j){
+      if(j&&j.data&&j.data[0]&&j.data[0].nav)return {id:h.id,nav:parseFloat(j.data[0].nav),date:j.data[0].date};
+      return null;
+    }).catch(function(){return null;});
+  })).then(function(results){
+    var ok=0;
+    var nh=(S.mfHoldings||[]).map(function(h){
+      var r=results.filter(function(x){return x&&x.id===h.id;})[0];
+      if(r&&r.nav){ok++;return Object.assign({},h,{curNav:r.nav,navDate:r.date});}
+      return h;
+    });
+    saveMF(nh);
+    if(overlay.parentNode)overlay.parentNode.removeChild(overlay);
+    alert(ok+' of '+holds.length+' fund(s) updated with live NAV'+(ok<holds.length?'.\n\nSome failed — check the scheme code (✏️) or your connection.':' ✅'));
+    render();
+  }).catch(function(){
+    if(overlay.parentNode)overlay.parentNode.removeChild(overlay);
+    alert('Could not fetch NAV. Check your connection — your saved NAVs are unchanged.');
+  });
+}
 function saveEmiAlerts(v){S.emiAlertsDismissed=v;sls('emiAlertsDismissed',v);}
 // Days until a YYYY-MM-DD date (negative if past). Compares date-only.
 function daysUntil(dateStr){
@@ -534,17 +575,7 @@ function renderHeader(){
   ys.addEventListener('change',function(ev){ss({year:+ev.target.value});});
   var hdr=el('div','hdr');
   var top=el('div','hdr-top');
-  var _gh=new Date().getHours();
-  var _greet=_gh<12?'Good morning':_gh<17?'Good afternoon':_gh<21?'Good evening':'Good night';
-  var _emo=_gh<12?'🌅':_gh<17?'☀️':_gh<21?'🌇':'🌙';
-  var title=el('span','htitle',{cursor:'pointer',display:'flex',flexDirection:'column',lineHeight:'1.15'});
-  var greetLine=el('span','',{fontSize:'11px',fontWeight:'600',color:'var(--txt3)'});greetLine.textContent=_emo+' '+_greet;
-  var nameLine=el('span','',{fontSize:'17px',fontWeight:'800',color:'var(--txt)'});
-  nameLine.textContent=(S.userName?S.userName:'Set your name')+' 👋';
-  if(!S.userName)nameLine.style.color='var(--txt3)';
-  ap(title,greetLine,nameLine);
-  title.title='Tap to edit your name';
-  title.addEventListener('click',function(){var v=prompt('Your name:',S.userName||'');if(v!==null){S.userName=v.trim();sls('userName',S.userName);render();}});
+  var title=el('span','htitle');title.textContent='💰 CashSync';
   var right=el('div','hright');
   // 3-line hamburger More button
   var moreBtn=el('button','',{fontFamily:'inherit'});
@@ -920,6 +951,88 @@ function renderPersonal(){
   }
   return wrap;
 }
+function renderMFPortfolio(){
+  var holds=S.mfHoldings||[];
+  var card=el('div','card',{background:'linear-gradient(135deg,#eff6ff,#eef2ff)',border:'1.5px solid #bfdbfe'});
+  var hdr=el('div','',{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'12px'});
+  ap(hdr,ap(el('div','',{fontSize:'13px',fontWeight:'800',color:'#1d4ed8'}),'📊 MF Portfolio'));
+  var hActions=el('div','',{display:'flex',gap:'6px'});
+  var refBtn=el('button','',{fontFamily:'inherit'});
+  refBtn.style.cssText='background:#2563eb;color:#fff;border:none;border-radius:8px;padding:6px 10px;font-size:11px;font-weight:700;cursor:pointer';
+  refBtn.textContent='🔄 Update NAV';
+  refBtn.addEventListener('click',function(){refreshMFNav();});
+  var addBtn=el('button','',{fontFamily:'inherit'});
+  addBtn.style.cssText='background:#fff;color:#2563eb;border:1.5px solid #93c5fd;border-radius:8px;padding:6px 10px;font-size:11px;font-weight:700;cursor:pointer';
+  addBtn.textContent='+ Fund';
+  addBtn.addEventListener('click',function(){
+    var nm=prompt('Fund name:');if(!nm||!nm.trim())return;
+    var u=parseFloat(prompt('Units held:','0'))||0;
+    var av=parseFloat(prompt('Average buy NAV (₹):','0'))||0;
+    var cn=parseFloat(prompt('Current NAV (₹):',String(av)))||av;
+    var cd=(prompt('mfapi scheme code (optional — leave blank if unknown):','')||'').trim();
+    saveMF((S.mfHoldings||[]).concat([{id:Date.now(),name:nm.trim(),units:u,avgNav:av,curNav:cn,code:cd}]));render();
+  });
+  ap(hActions,refBtn,addBtn);ap(hdr,hActions);ap(card,hdr);
+
+  if(!holds.length){
+    ap(card,ap(el('div','',{fontSize:'12px',color:'var(--txt3)',textAlign:'center',padding:'12px 0'}),'No funds yet. Tap + Fund to add.'));
+    return card;
+  }
+
+  // Totals
+  var tInv=0,tCur=0;
+  holds.forEach(function(h){tInv+=(h.units||0)*(h.avgNav||0);tCur+=(h.units||0)*(h.curNav||0);});
+  var tPL=tCur-tInv, tPct=tInv>0?(tPL/tInv*100):0;
+  var plCol=tPL>=0?'#16a34a':'#dc2626';
+
+  // Big summary
+  var sumBox=el('div','',{background:'#fff',borderRadius:'12px',padding:'14px',marginBottom:'12px',border:'1px solid #dbeafe'});
+  ap(sumBox,ap(el('div','',{fontSize:'10px',textTransform:'uppercase',letterSpacing:'.05em',color:'#94a3b8',fontWeight:'700',marginBottom:'3px'}),'Current Value'));
+  ap(sumBox,ap(el('div','',{fontSize:'26px',fontWeight:'900',color:'#1d4ed8',lineHeight:'1.1'}),fmt(Math.round(tCur))));
+  var plRow=el('div','',{display:'flex',alignItems:'center',gap:'8px',marginTop:'6px'});
+  ap(plRow,ap(el('div','',{fontSize:'12px',color:'var(--txt3)',fontWeight:'600'}),'Invested '+fmt(Math.round(tInv))));
+  var plBadge=el('div','',{fontSize:'12px',fontWeight:'800',color:plCol,background:(tPL>=0?'#dcfce7':'#fee2e2'),borderRadius:'20px',padding:'3px 10px'});
+  plBadge.textContent=(tPL>=0?'▲ +':'▼ ')+fmt(Math.round(Math.abs(tPL)))+' ('+(tPL>=0?'+':'')+tPct.toFixed(1)+'%)';
+  ap(plRow,plBadge);ap(sumBox,plRow);ap(card,sumBox);
+
+  // Per-fund rows
+  holds.forEach(function(h){
+    var inv=(h.units||0)*(h.avgNav||0), cur=(h.units||0)*(h.curNav||0), pl=cur-inv, pct=inv>0?(pl/inv*100):0;
+    var col=pl>=0?'#16a34a':'#dc2626';
+    var row=el('div','',{background:'#fff',borderRadius:'11px',padding:'11px 12px',marginBottom:'8px',border:'1px solid #e0e7ff'});
+    var rTop=el('div','',{display:'flex',justifyContent:'space-between',alignItems:'flex-start',gap:'8px'});
+    var rL=el('div',null,{minWidth:'0',flex:'1'});
+    ap(rL,ap(el('div','',{fontSize:'13px',fontWeight:'800',color:'var(--txt)',whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}),h.name));
+    ap(rL,ap(el('div','',{fontSize:'10px',color:'#94a3b8',fontWeight:'600',marginTop:'2px'}),(h.units||0)+' units · avg '+fmt(h.avgNav||0)+' → now '+fmt(h.curNav||0)+(h.navDate?' ('+h.navDate+')':'')));
+    var rR=el('div',null,{textAlign:'right',flexShrink:'0'});
+    ap(rR,ap(el('div','',{fontSize:'14px',fontWeight:'900',color:'var(--txt)'}),fmt(Math.round(cur))));
+    ap(rR,ap(el('div','',{fontSize:'11px',fontWeight:'800',color:col,marginTop:'1px'}),(pl>=0?'+':'')+fmt(Math.round(pl))+' ('+(pl>=0?'+':'')+pct.toFixed(1)+'%)'));
+    ap(rTop,rL,rR);ap(row,rTop);
+    // edit/remove
+    var rBtns=el('div','',{display:'flex',gap:'6px',marginTop:'8px'});
+    var eB=el('button','',{fontFamily:'inherit'});
+    eB.style.cssText='flex:1;background:#f5f3ff;border:1px solid #c4b5fd;color:#7c3aed;border-radius:7px;padding:5px;font-size:11px;font-weight:700;cursor:pointer';
+    eB.textContent='✏️ Edit';
+    eB.addEventListener('click',(function(hid,cur){return function(){
+      var nm=prompt('Fund name:',cur.name);if(nm===null)return;
+      var u=parseFloat(prompt('Units held:',String(cur.units)))||0;
+      var av=parseFloat(prompt('Average buy NAV (₹):',String(cur.avgNav)))||0;
+      var cn=parseFloat(prompt('Current NAV (₹):',String(cur.curNav)))||cur.curNav;
+      var cd=(prompt('mfapi scheme code (optional):',cur.code||'')||'').trim();
+      saveMF((S.mfHoldings||[]).map(function(x){return x.id===hid?Object.assign({},x,{name:nm.trim()||x.name,units:u,avgNav:av,curNav:cn,code:cd}):x;}));render();
+    };})(h.id,h));
+    var dB=el('button','',{fontFamily:'inherit'});
+    dB.style.cssText='background:#fef2f2;border:1px solid #fca5a5;color:#dc2626;border-radius:7px;padding:5px 10px;font-size:11px;font-weight:700;cursor:pointer;flex-shrink:0';
+    dB.textContent='🗑️';
+    dB.addEventListener('click',(function(hid){return function(){
+      if(confirm('Remove this fund from portfolio?')){saveMF((S.mfHoldings||[]).filter(function(x){return x.id!==hid;}));render();}
+    };})(h.id));
+    ap(rBtns,eB,dB);ap(row,rBtns);ap(card,row);
+  });
+  ap(card,ap(el('div','',{fontSize:'10px',color:'#93c5fd',textAlign:'center',marginTop:'4px'}),'💡 NAV updates once daily (end-of-day). Live stock prices aren\'t available in web apps.'));
+  return card;
+}
+
 function renderInvest(){
   var wrap=el('div');
   ap(wrap,vtabs([{id:'list',l:'📋 Summary'},{id:'mtd',l:'📊 MTD vs LMTD'},{id:'analytics',l:'🔬 Analytics'}],S.iv||'list',function(v){ss({iv:v});},TC.investment));
@@ -928,6 +1041,7 @@ function renderInvest(){
   } else if(S.iv==='analytics'){
     ap(wrap,renderAnalytics('investment'));
   } else {
+    ap(wrap,renderMFPortfolio());
     // ── CUMULATIVE PORTFOLIO CARD (investments carry across months) ──
     (function(){
       var allInv=S.expenses.filter(function(e){return e.type==='investment';});
@@ -1226,6 +1340,153 @@ function renderRoom(){
   return wrap;
 }
 
+function renderNetWorth(){
+  var mfVal=(S.mfHoldings||[]).reduce(function(a,h){return a+(h.units||0)*(h.curNav||0);},0);
+  var emiOut=(S.emis||[]).filter(function(e){return e.active&&(e.monthsLeft||0)>0;}).reduce(function(a,e){return a+(e.emi||0)*(e.monthsLeft||0);},0);
+  var nw=S.nwExtra||{cash:0,otherAssets:0,otherLiab:0};
+  var assets=mfVal+(Number(nw.cash)||0)+(Number(nw.otherAssets)||0);
+  var liab=emiOut+(Number(nw.otherLiab)||0);
+  var net=assets-liab;
+  var netCol=net>=0?'#059669':'#dc2626';
+
+  var card=el('div','card',{background:'linear-gradient(135deg,#0f172a,#1e293b)',border:'1.5px solid #334155'});
+  var top=el('div','',{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'10px'});
+  ap(top,ap(el('div','',{fontSize:'11px',fontWeight:'800',color:'#94a3b8',textTransform:'uppercase',letterSpacing:'.05em'}),'💎 Net Worth'));
+  var edB=el('button','',{fontFamily:'inherit'});
+  edB.style.cssText='background:#334155;color:#cbd5e1;border:none;border-radius:8px;padding:5px 10px;font-size:11px;font-weight:700;cursor:pointer';
+  edB.textContent='✏️ Edit';
+  edB.addEventListener('click',function(){
+    var cash=parseFloat(prompt('Cash / bank savings (₹):',String(nw.cash||0)));if(isNaN(cash))return;
+    var oa=parseFloat(prompt('Other assets — gold, FD, property etc (₹):',String(nw.otherAssets||0)))||0;
+    var ol=parseFloat(prompt('Other liabilities — non-EMI debt (₹):',String(nw.otherLiab||0)))||0;
+    saveNW({cash:cash,otherAssets:oa,otherLiab:ol});render();
+  });
+  ap(top,edB);ap(card,top);
+  ap(card,ap(el('div','',{fontSize:'30px',fontWeight:'900',color:netCol,lineHeight:'1.1',marginBottom:'12px'}),fmt(Math.round(net))));
+
+  var grid=el('div','',{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'8px'});
+  var aBox=el('div','',{background:'rgba(16,185,129,0.12)',borderRadius:'10px',padding:'10px',border:'1px solid rgba(16,185,129,0.3)'});
+  ap(aBox,ap(el('div','',{fontSize:'9px',textTransform:'uppercase',color:'#6ee7b7',fontWeight:'700',marginBottom:'3px'}),'Assets'));
+  ap(aBox,ap(el('div','',{fontSize:'16px',fontWeight:'900',color:'#34d399'}),fmt(Math.round(assets))));
+  var lBox=el('div','',{background:'rgba(239,68,68,0.12)',borderRadius:'10px',padding:'10px',border:'1px solid rgba(239,68,68,0.3)'});
+  ap(lBox,ap(el('div','',{fontSize:'9px',textTransform:'uppercase',color:'#fca5a5',fontWeight:'700',marginBottom:'3px'}),'Liabilities'));
+  ap(lBox,ap(el('div','',{fontSize:'16px',fontWeight:'900',color:'#f87171'}),fmt(Math.round(liab))));
+  ap(grid,aBox,lBox);ap(card,grid);
+
+  var brk=el('div','',{fontSize:'10px',color:'#64748b',marginTop:'10px',lineHeight:'1.6'});
+  brk.innerHTML='MF Portfolio: '+fmt(Math.round(mfVal))+' · Cash: '+fmt(Math.round(nw.cash||0))+' · Other: '+fmt(Math.round(nw.otherAssets||0))+'<br>EMI outstanding: '+fmt(Math.round(emiOut))+(nw.otherLiab?' · Other debt: '+fmt(Math.round(nw.otherLiab)):'');
+  ap(card,brk);
+  return card;
+}
+
+function renderGoals(){
+  var goals=S.goals||[];
+  var card=el('div','card');
+  var top=el('div','',{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:goals.length?'12px':'6px'});
+  ap(top,ap(el('div','sec-lbl',{marginBottom:'0'}),'🎯 Savings Goals'));
+  var addB=el('button','',{fontFamily:'inherit'});
+  addB.style.cssText='background:linear-gradient(135deg,#6366f1,#8b5cf6);color:#fff;border:none;border-radius:8px;padding:6px 11px;font-size:11px;font-weight:700;cursor:pointer';
+  addB.textContent='+ Goal';
+  addB.addEventListener('click',function(){
+    var nm=prompt('Goal name (e.g. Emergency Fund, Goa Trip):');if(!nm||!nm.trim())return;
+    var tgt=parseFloat(prompt('Target amount (₹):','0'))||0;if(!tgt){alert('Enter a target');return;}
+    var sv=parseFloat(prompt('Already saved (₹):','0'))||0;
+    var dl=(prompt('Target date (YYYY-MM-DD, optional):','')||'').trim();
+    var ico=(prompt('Emoji (optional):','🎯')||'🎯').trim();
+    saveGoals((S.goals||[]).concat([{id:Date.now(),name:nm.trim(),target:tgt,saved:sv,deadline:dl,icon:ico}]));render();
+  });
+  ap(top,addB);ap(card,top);
+
+  if(!goals.length){
+    ap(card,ap(el('div','',{fontSize:'12px',color:'var(--txt3)',textAlign:'center',padding:'6px 0'}),'No goals yet. Tap + Goal to set one.'));
+    return card;
+  }
+
+  goals.forEach(function(g){
+    var pct=g.target>0?Math.min(Math.round((g.saved/g.target)*100),100):0;
+    var done=g.saved>=g.target;
+    var col=done?'#16a34a':'#6366f1';
+    var row=el('div','',{background:'var(--inp)',borderRadius:'12px',padding:'12px',marginBottom:'9px',border:'1.5px solid '+(done?'#86efac':'var(--border)')});
+    var rTop=el('div','',{display:'flex',justifyContent:'space-between',alignItems:'baseline',marginBottom:'6px'});
+    ap(rTop,ap(el('div','',{fontSize:'13px',fontWeight:'800',color:'var(--txt)'}),(g.icon||'🎯')+' '+g.name+(done?' ✅':'')));
+    ap(rTop,ap(el('div','',{fontSize:'12px',fontWeight:'800',color:col}),pct+'%'));
+    ap(row,rTop);
+    var bg=el('div','',{height:'9px',background:'var(--surface2)',borderRadius:'6px',overflow:'hidden'});
+    ap(bg,el('div','',{height:'100%',width:pct+'%',background:done?'linear-gradient(90deg,#34d399,#16a34a)':'linear-gradient(90deg,#818cf8,#6366f1)',borderRadius:'6px',transition:'width .5s'}));
+    ap(row,bg);
+    var info=el('div','',{display:'flex',justifyContent:'space-between',fontSize:'11px',color:'var(--txt3)',marginTop:'5px',fontWeight:'600'});
+    var left=el('span');left.textContent=fmt(g.saved)+' / '+fmt(g.target);
+    var right=el('span');
+    if(!done){
+      var rem=g.target-g.saved;
+      var dtxt=fmt(rem)+' to go';
+      if(g.deadline){var du=daysUntil(g.deadline);if(du!==null&&du>0){var mo=Math.max(1,Math.ceil(du/30));dtxt+=' · ~'+fmt(Math.ceil(rem/mo))+'/mo';}else if(du!==null&&du<=0){dtxt+=' · ⚠️ past date';}}
+      right.textContent=dtxt;
+    } else {right.textContent='Goal reached! 🎉';right.style.color='#16a34a';}
+    ap(info,left,right);ap(row,info);
+    // actions
+    var acts=el('div','',{display:'flex',gap:'6px',marginTop:'9px'});
+    var addMoney=el('button','',{fontFamily:'inherit'});
+    addMoney.style.cssText='flex:1;background:#f0fdf4;border:1.5px solid #86efac;color:#16a34a;border-radius:8px;padding:7px;font-size:11px;font-weight:700;cursor:pointer';
+    addMoney.textContent='+ Add Money';
+    addMoney.addEventListener('click',(function(gid){return function(){
+      var amt=parseFloat(prompt('Add how much to this goal? (use negative to reduce)','0'));if(isNaN(amt)||amt===0)return;
+      saveGoals((S.goals||[]).map(function(x){return x.id===gid?Object.assign({},x,{saved:Math.max(0,(x.saved||0)+amt)}):x;}));render();
+    };})(g.id));
+    var edG=el('button','',{fontFamily:'inherit'});
+    edG.style.cssText='background:#f5f3ff;border:1.5px solid #c4b5fd;color:#7c3aed;border-radius:8px;padding:7px 11px;font-size:11px;font-weight:700;cursor:pointer;flex-shrink:0';
+    edG.textContent='✏️';
+    edG.addEventListener('click',(function(gid,cur){return function(){
+      var nm=prompt('Goal name:',cur.name);if(nm===null)return;
+      var tgt=parseFloat(prompt('Target amount (₹):',String(cur.target)))||cur.target;
+      var sv=parseFloat(prompt('Saved so far (₹):',String(cur.saved)));if(isNaN(sv))sv=cur.saved;
+      var dl=(prompt('Target date (YYYY-MM-DD, blank for none):',cur.deadline||'')||'').trim();
+      var ico=(prompt('Emoji:',cur.icon||'🎯')||'🎯').trim();
+      saveGoals((S.goals||[]).map(function(x){return x.id===gid?Object.assign({},x,{name:nm.trim()||x.name,target:tgt,saved:sv,deadline:dl,icon:ico}):x;}));render();
+    };})(g.id,g));
+    var delG=el('button','',{fontFamily:'inherit'});
+    delG.style.cssText='background:#fef2f2;border:1.5px solid #fca5a5;color:#dc2626;border-radius:8px;padding:7px 11px;font-size:11px;font-weight:700;cursor:pointer;flex-shrink:0';
+    delG.textContent='🗑️';
+    delG.addEventListener('click',(function(gid){return function(){if(confirm('Delete this goal?')){saveGoals((S.goals||[]).filter(function(x){return x.id!==gid;}));render();}};})(g.id));
+    ap(acts,addMoney,edG,delG);ap(row,acts);ap(card,row);
+  });
+  return card;
+}
+
+function renderInsSearch(){
+  var card=el('div','card');
+  ap(card,ap(el('div','sec-lbl'),'🔍 Search Transactions'));
+  var inp=el('input','tin');inp.placeholder='Search by category, note, amount, type…';inp.style.marginBottom='10px';
+  ap(card,inp);
+  var results=el('div');
+  ap(card,results);
+  function run(q){
+    results.innerHTML='';
+    q=(q||'').trim().toLowerCase();
+    if(!q){ap(results,ap(el('div','',{fontSize:'12px',color:'var(--txt3)',textAlign:'center',padding:'8px 0'}),'Type to search all your transactions…'));return;}
+    var matches=(S.expenses||[]).filter(function(e){
+      var cat=gc(e.category);var hay=[(cat&&cat.l)||'',e.note||'',e.type||'',String(e.amount||''),e.date||''].join(' ').toLowerCase();
+      return hay.indexOf(q)>=0;
+    }).sort(function(a,b){return new Date(b.date)-new Date(a.date);});
+    if(!matches.length){ap(results,ap(el('div','',{fontSize:'12px',color:'var(--txt3)',textAlign:'center',padding:'8px 0'}),'No matches for "'+q+'"'));return;}
+    var total=matches.reduce(function(a,b){return a+b.amount;},0);
+    ap(results,ap(el('div','',{fontSize:'11px',fontWeight:'700',color:'var(--txt3)',marginBottom:'8px'}),matches.length+' result'+(matches.length>1?'s':'')+' · '+fmt(total)));
+    matches.slice(0,60).forEach(function(e){
+      var cat=gc(e.category);var tc=TC[e.type]||'#6366f1';
+      var row=el('div','',{display:'flex',justifyContent:'space-between',alignItems:'center',padding:'8px 10px',background:'var(--inp)',borderRadius:'9px',marginBottom:'6px',borderLeft:'3px solid '+tc});
+      var l=el('div',null,{minWidth:'0'});
+      ap(l,ap(el('div','',{fontSize:'12px',fontWeight:'700',color:'var(--txt)'}),(cat&&cat.i?cat.i+' ':'')+((cat&&cat.l)||e.category||'')));
+      ap(l,ap(el('div','',{fontSize:'10px',color:'var(--txt3)',marginTop:'1px'}),new Date(e.date+'T00:00:00').toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'})+' · '+e.type+(e.note?' · '+e.note:'')));
+      ap(row,l,ap(el('div','',{fontSize:'13px',fontWeight:'800',color:tc,flexShrink:'0'}),fmt(e.amount)));
+      ap(results,row);
+    });
+    if(matches.length>60)ap(results,ap(el('div','',{fontSize:'10px',color:'var(--txt3)',textAlign:'center',marginTop:'4px'}),'Showing first 60'));
+  }
+  inp.addEventListener('input',function(){run(inp.value);});
+  run('');
+  return card;
+}
+
 function renderInsights(){
   var wrap=el('div');
   var tr=el('div','',{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'10px'});
@@ -1246,6 +1507,9 @@ function renderInsights(){
       customCats:S.customCats,
       income:S.income,
       userName:S.userName,
+      mfHoldings:S.mfHoldings,
+      goals:S.goals,
+      nwExtra:S.nwExtra,
       exportedAt:new Date().toISOString(),
       version:'2.0'
     };
@@ -1367,6 +1631,9 @@ function renderInsights(){
             if(d.customCats)saveCustomCats(d.customCats);
             if(d.income)saveIncome(d.income);
             if(d.userName){S.userName=d.userName;sls('userName',d.userName);}
+            if(d.mfHoldings)saveMF(d.mfHoldings);
+            if(d.goals)saveGoals(d.goals);
+            if(d.nwExtra)saveNW(d.nwExtra);
             alert('All data imported successfully!\n'+d.expenses.length+' entries loaded.');
             render();
           }
@@ -1378,7 +1645,21 @@ function renderInsights(){
   var impAllBtn=el('button','',{padding:'6px 11px',background:'#f0fdf4',border:'1.5px solid #86efac',color:'#16a34a',borderRadius:'9px',fontSize:'12px',fontWeight:'700',cursor:'pointer',fontFamily:'inherit'});
   impAllBtn.textContent='⬆️ Import';
   impAllBtn.addEventListener('click',function(){impAllInput.click();});
-  ap(iorow,expAllBtn,impAllBtn,impAllInput);ap(tr,ttl,iorow);ap(wrap,tr);
+  var csvBtn=el('button','',{padding:'6px 11px',background:'#ecfeff',border:'1.5px solid #67e8f9',color:'#0891b2',borderRadius:'9px',fontSize:'12px',fontWeight:'700',cursor:'pointer',fontFamily:'inherit'});
+  csvBtn.textContent='📄 CSV';csvBtn.title='Export all transactions as CSV (Excel/Sheets)';
+  csvBtn.addEventListener('click',function(){
+    var rows=[['Date','Type','Category','Amount','Meal','Note']];
+    (S.expenses||[]).slice().sort(function(a,b){return new Date(a.date)-new Date(b.date);}).forEach(function(e){
+      var cat=gc(e.category);
+      rows.push([e.date||'',e.type||'',(cat&&cat.l)||e.category||'',e.amount||0,e.meal||'',(e.note||'')]);
+    });
+    var csv=rows.map(function(r){return r.map(function(x){return '"'+String(x).replace(/"/g,'""')+'"';}).join(',');}).join('\n');
+    var blob=new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'});
+    var a=document.createElement('a');a.href=URL.createObjectURL(blob);
+    a.download='cashsync_'+new Date().toISOString().split('T')[0]+'.csv';
+    document.body.appendChild(a);a.click();document.body.removeChild(a);
+  });
+  ap(iorow,expAllBtn,csvBtn,impAllBtn,impAllInput);ap(tr,ttl,iorow);ap(wrap,tr);
   var snav=el('div','snav');
   [{id:'overview',l:'💡 Overview'},{id:'charts',l:'📊 Charts'},{id:'analytics',l:'🔬 Analytics'}].forEach(function(v){
     var btn=el('button','snb'+(S.insv===v.id?' on':''));btn.textContent=v.l;
@@ -1400,6 +1681,8 @@ function renderInsights(){
   var r=0,p=0,iv=0;fil.forEach(function(e){if(e.type==='room')r+=e.amount;else if(e.type==='personal')p+=e.amount;else iv+=e.amount;});
   var tots={room:r,personal:p,investment:iv},tAll=r+p+iv;
   if(S.insv==='overview'){
+    ap(wrap,renderNetWorth());
+    ap(wrap,renderGoals());
     // Overall MTD / LMTD card
   var lmo=new Date(S.year,S.month-1,1);
   var lmoM=lmo.getMonth(),lmoY=lmo.getFullYear();
@@ -1451,6 +1734,7 @@ function renderInsights(){
       });
       ap(wrap,sg);
     }
+    ap(wrap,renderInsSearch());
   } else if(S.insv==='charts'){
     if(!tAll){var emp=el('div','card',{textAlign:'center',padding:'28px',color:'var(--txt3)'});emp.textContent='📊 Add entries to see charts';ap(wrap,emp);return wrap;}
     var tSp2=r+p;
@@ -2286,6 +2570,40 @@ function renderMore(){
 
     ap(emiActions,addEmiBt);
     ap(emiHdr,emiActions);ap(wrap,emiHdr);
+
+    // ── EMI SUMMARY (totals) ──
+    (function(){
+      var act=S.emis.filter(function(e){return e.active&&(e.monthsLeft||0)>0;});
+      if(!act.length)return;
+      var totMonthly=act.reduce(function(a,b){return a+(Number(b.emi)||0);},0);
+      var totOutstanding=act.reduce(function(a,b){return a+(Number(b.emi)||0)*(Number(b.monthsLeft)||0);},0);
+      var totPaid=act.reduce(function(a,b){return a+(Number(b.emi)||0)*(((Number(b.totalMonths)||0)-(Number(b.monthsLeft)||0)));},0);
+      var sc=el('div','card',{background:'linear-gradient(135deg,#eef2ff,#f5f3ff)',border:'1.5px solid #c7d2fe',marginBottom:'12px'});
+      var sTop=el('div','',{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'10px'});
+      ap(sTop,ap(el('div','',{fontSize:'11px',fontWeight:'800',color:'#4f46e5',textTransform:'uppercase',letterSpacing:'.05em'}),'📊 EMI Summary'),ap(el('div','',{fontSize:'11px',fontWeight:'700',color:'#6366f1',background:'#e0e7ff',borderRadius:'20px',padding:'3px 10px'}),act.length+' active'));
+      ap(sc,sTop);
+      var sGrid=el('div','',{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'8px'});
+      var mBox=el('div','',{background:'#fff',borderRadius:'11px',padding:'12px 10px',textAlign:'center',border:'1px solid #e0e7ff'});
+      ap(mBox,ap(el('div','',{fontSize:'9px',textTransform:'uppercase',letterSpacing:'.05em',color:'#94a3b8',fontWeight:'700',marginBottom:'4px'}),'Monthly Outgo'));
+      ap(mBox,ap(el('div','',{fontSize:'20px',fontWeight:'900',color:'#6366f1'}),fmt(totMonthly)));
+      ap(mBox,ap(el('div','',{fontSize:'9px',color:'#94a3b8',fontWeight:'600',marginTop:'2px'}),'per month'));
+      var oBox=el('div','',{background:'#fff',borderRadius:'11px',padding:'12px 10px',textAlign:'center',border:'1px solid #fecaca'});
+      ap(oBox,ap(el('div','',{fontSize:'9px',textTransform:'uppercase',letterSpacing:'.05em',color:'#94a3b8',fontWeight:'700',marginBottom:'4px'}),'Total Outstanding'));
+      ap(oBox,ap(el('div','',{fontSize:'20px',fontWeight:'900',color:'#ef4444'}),fmt(totOutstanding)));
+      ap(oBox,ap(el('div','',{fontSize:'9px',color:'#94a3b8',fontWeight:'600',marginTop:'2px'}),'left to pay'));
+      ap(sGrid,mBox,oBox);ap(sc,sGrid);
+      if(totPaid>0){
+        var totLoan=totPaid+totOutstanding;
+        var paidPct=totLoan>0?Math.round((totPaid/totLoan)*100):0;
+        var pbWrap=el('div','',{marginTop:'10px'});
+        var pbTop=el('div','',{display:'flex',justifyContent:'space-between',fontSize:'10px',color:'#64748b',fontWeight:'700',marginBottom:'4px'});
+        ap(pbTop,ap(el('span'),'Paid '+fmt(totPaid)),ap(el('span'),paidPct+'% done'));
+        var pbBg=el('div','',{height:'8px',background:'#e0e7ff',borderRadius:'5px',overflow:'hidden'});
+        ap(pbBg,el('div','',{height:'100%',width:paidPct+'%',background:'linear-gradient(90deg,#818cf8,#6366f1)',borderRadius:'5px'}));
+        ap(pbWrap,pbTop,pbBg);ap(sc,pbWrap);
+      }
+      ap(wrap,sc);
+    })();
 
     // EMI Modal (add or edit)
     if(S.showEMIModal){
