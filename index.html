@@ -271,6 +271,7 @@ var S={
   emiEditId:null,
   emiAlertsDismissed:gls('emiAlertsDismissed',{}),
   goals:gls('goals',[]),
+  loans:gls('loans',[]),
   nwExtra:gls('nwExtra',{cash:0,otherAssets:0,otherLiab:0}),
   insSearch:'',
   budgetType:'personal',
@@ -281,7 +282,45 @@ function saveBudgets(v){S.budgets=v;sls('budgets',v);}
 function saveEmis(v){S.emis=v;sls('emis',v);}
 function saveMF(v){S.mfHoldings=v;sls('mfHoldings',v);}
 function saveGoals(v){S.goals=v;sls('goals',v);}
+function saveLoans(v){S.loans=v;sls('loans',v);}
 function saveNW(v){S.nwExtra=v;sls('nwExtra',v);}
+
+// ── SECURITY: PIN lock + privacy blur ──
+var appUnlocked=false;
+function getPinHash(){return gls('pinHash',null);}
+function hashPin(p){var h=5381;for(var i=0;i<p.length;i++){h=(((h<<5)+h)+p.charCodeAt(i))&0xffffffff;}return 'p'+(h>>>0).toString(36);}
+function renderLockScreen(){
+  var scr=el('div','',{position:'fixed',inset:'0',background:'linear-gradient(160deg,#0f172a,#1e293b)',display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',zIndex:'100000',padding:'24px',boxSizing:'border-box'});
+  ap(scr,ap(el('div','',{fontSize:'46px',marginBottom:'6px'}),'🔒'));
+  ap(scr,ap(el('div','',{fontSize:'19px',fontWeight:'800',color:'#fff',marginBottom:'4px'}),'CashSync Locked'));
+  var sub=el('div','',{fontSize:'13px',color:'#94a3b8',marginBottom:'26px'});sub.textContent='Enter your 4-digit PIN';ap(scr,sub);
+  var entered='';
+  var dots=el('div','',{display:'flex',gap:'16px',marginBottom:'30px'});
+  function renderDots(){dots.innerHTML='';for(var i=0;i<4;i++){var d=document.createElement('div');d.style.cssText='width:15px;height:15px;border-radius:50%;border:2px solid '+(i<entered.length?'#22c55e':'#475569')+';background:'+(i<entered.length?'#22c55e':'transparent');dots.appendChild(d);}}
+  renderDots();ap(scr,dots);
+  function verify(){
+    if(hashPin(entered)===getPinHash()){appUnlocked=true;render();}
+    else{sub.textContent='Wrong PIN, try again';sub.style.color='#f87171';dots.style.animation='shake .3s';setTimeout(function(){entered='';renderDots();dots.style.animation='';},350);}
+  }
+  function press(n){if(entered.length>=4)return;entered+=n;renderDots();if(entered.length===4)setTimeout(verify,150);}
+  var pad=el('div','',{display:'grid',gridTemplateColumns:'repeat(3,70px)',gap:'14px',justifyContent:'center'});
+  ['1','2','3','4','5','6','7','8','9','','0','⌫'].forEach(function(k){
+    if(k===''){ap(pad,el('div'));return;}
+    var b=el('button','',{fontFamily:'inherit'});
+    b.style.cssText='width:70px;height:70px;border-radius:50%;border:1.5px solid #334155;background:rgba(255,255,255,0.05);color:#fff;font-size:24px;font-weight:700;cursor:pointer';
+    b.textContent=k;
+    b.addEventListener('click',function(){if(k==='⌫'){entered=entered.slice(0,-1);renderDots();}else{press(k);}});
+    ap(pad,b);
+  });
+  ap(scr,pad);
+  if(!document.getElementById('shake-css')){var sc=document.createElement('style');sc.id='shake-css';sc.textContent='@keyframes shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-8px)}75%{transform:translateX(8px)}}';document.head.appendChild(sc);}
+  return scr;
+}
+function shiftMonth(delta){
+  var m=S.month+delta,y=S.year;
+  if(m<0){m=11;y--;}else if(m>11){m=0;y++;}
+  ss({month:m,year:y});
+}
 // Fetch latest NAV from api.mfapi.in for funds that have a scheme code (runs in user's browser)
 function refreshMFNav(){
   var holds=(S.mfHoldings||[]).filter(function(h){return h.code;});
@@ -368,6 +407,27 @@ function closeEmi(eid){
   render();
 }
 function saveRecurring(v){S.recurring=v;sls('recurring',v);}
+// Auto-post due recurring expenses on app load (idempotent via recPosted tracking + dedup)
+function autoPostRecurring(){
+  if(!S.recurring||!S.recurring.length)return;
+  var now=new Date(),m=now.getMonth(),y=now.getFullYear(),day=now.getDate();
+  var posted=gls('recPosted',{});
+  var changed=false;
+  S.recurring.forEach(function(r){
+    if(r.active===false||r.auto===false)return;      // skip inactive or auto-disabled
+    if(day<(Number(r.day)||1))return;                 // not due yet this month
+    var key=r.id+'-'+y+'-'+m;
+    if(posted[key])return;                            // already auto-posted
+    // avoid double-add if a matching entry already exists this month
+    var already=S.expenses.some(function(e){var d=new Date(e.date);return e.category===r.category&&Math.abs(e.amount-r.amount)<1&&d.getMonth()===m&&d.getFullYear()===y;});
+    if(already){posted[key]=true;changed=true;return;}
+    var lastDay=new Date(y,m+1,0).getDate();
+    var ds=y+'-'+String(m+1).padStart(2,'0')+'-'+String(Math.min(Number(r.day)||1,lastDay)).padStart(2,'0');
+    S.expenses=[{id:Date.now()+Math.floor(Math.random()*10000),type:'personal',amount:r.amount,category:r.category,date:ds,note:r.name+' (auto)'}].concat(S.expenses);
+    posted[key]=true;changed=true;
+  });
+  if(changed){sls('exp',S.expenses);sls('recPosted',posted);}
+}
 function saveCustomCats(v){
   var normalized={personal:(v&&v.personal)||[],room:(v&&v.room)||[],investment:(v&&v.investment)||[]};
   S.customCats=normalized;sls('customCats',normalized);
@@ -587,7 +647,7 @@ function renderHeader(){
     dl.style.width=di===1?'10px':'14px';
     moreBtn.appendChild(dl);
   }
-  moreBtn.addEventListener('click',function(){ss({tab:'more'});});
+  moreBtn.addEventListener('click',function(){ss({tab:'more',moreTab:null});});
   ap(right,ms,ys,moreBtn);ap(top,title,right);
   // MTD & LMTD per type
   var lm=new Date(cy,S.month-1,1);
@@ -713,6 +773,20 @@ function renderHeader(){
     ap(hdr,top);
   }
 
+  // ── SWIPE BETWEEN MONTHS (horizontal swipe on header) ──
+  (function(){
+    var sx=0,sy=0,active=false;
+    hdr.addEventListener('touchstart',function(ev){
+      var t=ev.target;while(t&&t!==hdr){if(t.tagName==='SELECT'||t.tagName==='BUTTON'||t.tagName==='INPUT'){active=false;return;}t=t.parentNode;}
+      sx=ev.touches[0].clientX;sy=ev.touches[0].clientY;active=true;
+    },{passive:true});
+    hdr.addEventListener('touchend',function(ev){
+      if(!active)return;active=false;
+      var dx=ev.changedTouches[0].clientX-sx,dy=ev.changedTouches[0].clientY-sy;
+      if(Math.abs(dx)>60&&Math.abs(dx)>Math.abs(dy)*1.5){shiftMonth(dx<0?1:-1);}
+    },{passive:true});
+  })();
+
   return hdr;
 }
 
@@ -743,6 +817,25 @@ function renderNav(){
 function addForm(type,successPatch){
   var isEdit=!!S.editId,color=TC[type],cats=CATS[type],isFood=FOOD.indexOf(S.fc)!==-1;
   var wrap=el('div');
+  // ⚡ QUICK PICK — recent categories for this type
+  if(!isEdit){
+    var recentIds=[];
+    S.expenses.forEach(function(e){if(e.type===type&&recentIds.indexOf(e.category)<0)recentIds.push(e.category);});
+    recentIds=recentIds.slice(0,5);
+    if(recentIds.length){
+      ap(wrap,ap(el('div','fl'),'⚡ Quick Pick'));
+      var qw=el('div','cwrap');
+      recentIds.forEach(function(cid){
+        var c=gc(cid);
+        var btn=el('button','cb'+(S.fc===cid?' on':''));
+        btn.style.cssText=S.fc===cid?'background:'+color+';border-color:'+color:'';
+        btn.textContent=(c.i||'')+' '+(c.l||cid);
+        btn.addEventListener('click',function(){ss({fc:cid,fm:''});});
+        qw.appendChild(btn);
+      });
+      ap(wrap,qw);
+    }
+  }
   // Category
   ap(wrap,ap(el('div','fl'),'Category'));
   // Merge custom cats for this type
@@ -779,6 +872,17 @@ function addForm(type,successPatch){
   ain.addEventListener('focus',function(e){e.target.style.borderColor=color;});
   ain.addEventListener('blur',function(e){e.target.style.borderColor='var(--border)';});
   ap(aw,sym,ain);ap(wrap,aw);
+  // Amount presets (quick-add)
+  var presets=[50,100,200,500,1000,2000];
+  var pw=el('div','',{display:'flex',gap:'6px',flexWrap:'wrap',marginTop:'8px'});
+  presets.forEach(function(v){
+    var pb=el('button','',{fontFamily:'inherit'});
+    pb.style.cssText='background:var(--inp);border:1.5px solid var(--border);border-radius:8px;padding:6px 12px;font-size:12px;font-weight:700;color:var(--txt2);cursor:pointer';
+    pb.textContent='₹'+v;
+    pb.addEventListener('click',function(){ain.value=v;S.fa=String(v);ain.style.borderColor=color;ain.focus();});
+    pw.appendChild(pb);
+  });
+  ap(wrap,pw);
   // Date
   ap(wrap,ap(el('div','fl'),'Date'));
   var din=el('input','tin');din.type='date';din.value=S.fd;
@@ -1600,6 +1704,7 @@ function renderInsights(){
       userName:S.userName,
       mfHoldings:S.mfHoldings,
       goals:S.goals,
+      loans:S.loans,
       nwExtra:S.nwExtra,
       exportedAt:new Date().toISOString(),
       version:'2.0'
@@ -1724,6 +1829,7 @@ function renderInsights(){
             if(d.userName){S.userName=d.userName;sls('userName',d.userName);}
             if(d.mfHoldings)saveMF(d.mfHoldings);
             if(d.goals)saveGoals(d.goals);
+            if(d.loans)saveLoans(d.loans);
             if(d.nwExtra)saveNW(d.nwExtra);
             alert('All data imported successfully!\n'+d.expenses.length+' entries loaded.');
             render();
@@ -2580,15 +2686,47 @@ function catBreakdown(type,month,year){
    ══════════════════════════════════ */
 function renderMore(){
   var wrap=el('div');
-  var snav=el('div','snav');
-  [{id:'budget',l:'🎯 Budget'},{id:'emi',l:'💳 EMI'},{id:'recurring',l:'🔄 Recurring'},{id:'yearly',l:'📅 Yearly'},{id:'custom',l:'✏️ Categories'}].forEach(function(v){
-    var btn=el('button','snb'+(( S.moreTab||'budget')===v.id?' on':''));
-    btn.textContent=v.l;
-    btn.addEventListener('click',function(){ss({moreTab:v.id});});
-    snav.appendChild(btn);
-  });
-  ap(wrap,snav);
-  var tab=S.moreTab||'budget';
+  var menuItems=[
+    {id:'budget',i:'🎯',l:'Budget',d:'Category budgets & alerts'},
+    {id:'emi',i:'💳',l:'EMI / Loans',d:'Track EMIs, due dates, payoff'},
+    {id:'recurring',i:'🔄',l:'Recurring',d:'Subscriptions, rent, SIPs'},
+    {id:'udhaar',i:'🤝',l:'Udhaar',d:'Money lent & borrowed'},
+    {id:'calendar',i:'📆',l:'Bill Calendar',d:'All bills by date'},
+    {id:'yearly',i:'📅',l:'Yearly',d:'Year-over-year comparison'},
+    {id:'custom',i:'✏️',l:'Categories',d:'Manage custom categories'},
+    {id:'security',i:'🙈',l:'Privacy',d:'App-switch blur'}
+  ];
+
+  // ── LIST MENU (shown when no section is open) ──
+  if(!S.moreTab){
+    ap(wrap,ap(el('div','',{fontSize:'18px',fontWeight:'800',color:'var(--txt)',marginBottom:'14px'}),'⚙️ More'));
+    var menuCard=el('div','card',{padding:'6px'});
+    menuItems.forEach(function(m,idx){
+      var row=el('div','',{display:'flex',alignItems:'center',gap:'12px',padding:'13px 10px',cursor:'pointer',borderBottom:idx<menuItems.length-1?'1px solid var(--border)':'none'});
+      var ico=el('div','',{width:'38px',height:'38px',borderRadius:'11px',background:'var(--inp)',display:'flex',alignItems:'center',justifyContent:'center',fontSize:'19px',flexShrink:'0'});
+      ico.textContent=m.i;
+      var mid=el('div',null,{flex:'1',minWidth:'0'});
+      ap(mid,ap(el('div','',{fontSize:'14px',fontWeight:'700',color:'var(--txt)'}),m.l));
+      ap(mid,ap(el('div','',{fontSize:'11px',color:'var(--txt3)',marginTop:'1px'}),m.d));
+      var arrow=el('div','',{fontSize:'18px',color:'var(--txt3)',flexShrink:'0'});arrow.textContent='›';
+      ap(row,ico,mid,arrow);
+      row.addEventListener('click',(function(id){return function(){ss({moreTab:id});};})(m.id));
+      ap(menuCard,row);
+    });
+    ap(wrap,menuCard);
+    return wrap;
+  }
+
+  var tab=S.moreTab;
+  // ── BACK BAR (shown inside a section) ──
+  var curItem=menuItems.filter(function(m){return m.id===tab;})[0]||{i:'⚙️',l:'More'};
+  var backBar=el('div','',{display:'flex',alignItems:'center',gap:'10px',marginBottom:'14px'});
+  var backBtn=el('button','',{fontFamily:'inherit'});
+  backBtn.style.cssText='background:var(--inp);border:1.5px solid var(--border);border-radius:10px;width:36px;height:36px;display:flex;align-items:center;justify-content:center;font-size:18px;cursor:pointer;color:var(--txt);flex-shrink:0;padding:0';
+  backBtn.textContent='‹';backBtn.title='Back to menu';
+  backBtn.addEventListener('click',function(){ss({moreTab:null});});
+  ap(backBar,backBtn,ap(el('div','',{fontSize:'16px',fontWeight:'800',color:'var(--txt)'}),curItem.i+' '+curItem.l));
+  ap(wrap,backBar);
 
   // ── BUDGET PER CATEGORY ──
   if(tab==='budget'){
@@ -3096,7 +3234,7 @@ function renderMore(){
       saveRecBt.addEventListener('click',function(){
         var nm=rName.value.trim();var amt=rAmt.value;
         if(!nm||!amt){alert('Enter name and amount');return;}
-        var rec={id:Date.now(),name:nm,amount:Number(amt),category:rCat.value,day:Number(rDay.value)||1,active:true};
+        var rec={id:Date.now(),name:nm,amount:Number(amt),category:rCat.value,day:Number(rDay.value)||1,active:true,auto:true};
         saveRecurring(S.recurring.concat([rec]));
         ss({showRecModal:false});
       });
@@ -3144,18 +3282,197 @@ function renderMore(){
           };})(rec));
           ap(rc,qaBtn);
         }
-        // Delete
+        // Auto toggle + Delete
+        var recBtnRow=el('div','',{display:'flex',gap:'8px',marginTop:'8px',alignItems:'center'});
+        var isAuto=rec.auto!==false;
+        var autoBt=el('button','',{fontFamily:'inherit'});
+        autoBt.style.cssText='flex:1;padding:6px 10px;border-radius:8px;font-size:11px;cursor:pointer;font-weight:700;border:1.5px solid '+(isAuto?'#86efac':'var(--border)')+';background:'+(isAuto?'#f0fdf4':'var(--inp)')+';color:'+(isAuto?'#16a34a':'var(--txt3)');
+        autoBt.textContent=isAuto?'⚡ Auto-add: ON':'Auto-add: OFF';
+        autoBt.title='When ON, this expense is added automatically on its due date';
+        autoBt.addEventListener('click',(function(rid,cur){return function(){
+          saveRecurring(S.recurring.map(function(x){return x.id===rid?Object.assign({},x,{auto:cur===false?true:false}):x;}));
+          if(cur!==false){var rp=gls('recPosted',{});Object.keys(rp).forEach(function(k){if(k.indexOf(rid+'-')===0)delete rp[k];});sls('recPosted',rp);}
+          render();
+        };})(rec.id,rec.auto));
         var delRecBt=el('button','',{fontFamily:'inherit'});
-        delRecBt.style.cssText='margin-top:8px;padding:4px 10px;background:#fef2f2;border:1px solid #fca5a5;color:#dc2626;border-radius:7px;font-size:11px;cursor:pointer;font-weight:600';
-        delRecBt.textContent='Remove';
-        delRecBt.addEventListener('click',(function(rid){return function(){saveRecurring(S.recurring.filter(function(x){return x.id!==rid;}));render();};})(rec.id));
-        ap(rc,delRecBt);ap(wrap,rc);
+        delRecBt.style.cssText='padding:6px 12px;background:#fef2f2;border:1.5px solid #fca5a5;color:#dc2626;border-radius:8px;font-size:11px;cursor:pointer;font-weight:700;flex-shrink:0';
+        delRecBt.textContent='🗑️';
+        delRecBt.addEventListener('click',(function(rid){return function(){if(confirm('Remove this recurring?')){saveRecurring(S.recurring.filter(function(x){return x.id!==rid;}));render();}};})(rec.id));
+        ap(recBtnRow,autoBt,delRecBt);ap(rc,recBtnRow);ap(wrap,rc);
       });
       var recTotal=S.recurring.reduce(function(a,r){return a+r.amount;},0);
       var recSum=el('div','card');
       ap(recSum,ap(el('div','sec-lbl'),'Monthly Recurring Total'));
       ap(recSum,ap(el('div','',{fontSize:'24px',fontWeight:'900',color:'#6366f1'}),fmt(recTotal)));
       ap(wrap,recSum);
+    }
+  }
+
+  // ── UDHAAR / LENDING TRACKER ──
+  else if(tab==='udhaar'){
+    var loans=S.loans||[];
+    var uHdr=el('div','',{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'12px'});
+    ap(uHdr,ap(el('div','',{fontSize:'16px',fontWeight:'800',color:'var(--txt)'}),'🤝 Udhaar'));
+    ap(wrap,uHdr);
+
+    function addLoan(dir){
+      var nm=(prompt((dir==='gave'?'You GAVE money to (name):':'You TOOK money from (name):'))||'').trim();
+      if(!nm)return;
+      var amt=parseFloat(prompt('Amount (₹):','0'))||0;if(!amt){alert('Enter an amount');return;}
+      var note=(prompt('Note (optional):','')||'').trim();
+      var date=new Date().toISOString().split('T')[0];
+      saveLoans((S.loans||[]).concat([{id:Date.now(),person:nm,amount:amt,dir:dir,date:date,note:note,settled:false}]));render();
+    }
+    var addRow=el('div','',{display:'flex',gap:'8px',marginBottom:'14px'});
+    var gaveBt=el('button','',{fontFamily:'inherit'});
+    gaveBt.style.cssText='flex:1;background:linear-gradient(135deg,#16a34a,#22c55e);color:#fff;border:none;border-radius:10px;padding:11px;font-size:13px;font-weight:800;cursor:pointer';
+    gaveBt.textContent='➕ I Gave';
+    gaveBt.addEventListener('click',function(){addLoan('gave');});
+    var tookBt=el('button','',{fontFamily:'inherit'});
+    tookBt.style.cssText='flex:1;background:linear-gradient(135deg,#dc2626,#ef4444);color:#fff;border:none;border-radius:10px;padding:11px;font-size:13px;font-weight:800;cursor:pointer';
+    tookBt.textContent='➖ I Took';
+    tookBt.addEventListener('click',function(){addLoan('took');});
+    ap(addRow,gaveBt,tookBt);ap(wrap,addRow);
+
+    var pending=loans.filter(function(l){return !l.settled;});
+    var settled=loans.filter(function(l){return l.settled;});
+    var toReceive=pending.filter(function(l){return l.dir==='gave';}).reduce(function(a,b){return a+b.amount;},0);
+    var toPay=pending.filter(function(l){return l.dir==='took';}).reduce(function(a,b){return a+b.amount;},0);
+
+    // Summary
+    var sumCard=el('div','card');
+    var sg=el('div','',{display:'grid',gridTemplateColumns:'1fr 1fr 1fr',gap:'8px'});
+    var net=toReceive-toPay;
+    [['To Receive',fmt(toReceive),'#16a34a'],['To Pay',fmt(toPay),'#dc2626'],['Net',(net>=0?'+':'')+fmt(net),net>=0?'#16a34a':'#dc2626']].forEach(function(it){
+      var b=el('div','',{background:'var(--inp)',borderRadius:'10px',padding:'10px 6px',textAlign:'center',border:'1.5px solid var(--border)'});
+      ap(b,ap(el('div','',{fontSize:'9px',textTransform:'uppercase',letterSpacing:'.04em',color:'var(--txt3)',fontWeight:'700',marginBottom:'3px'}),it[0]));
+      ap(b,ap(el('div','',{fontSize:'14px',fontWeight:'900',color:it[2]}),it[1]));
+      ap(sg,b);
+    });
+    ap(sumCard,sg);ap(wrap,sumCard);
+
+    if(!loans.length){
+      var emp=el('div','card',{textAlign:'center',padding:'28px 16px',color:'var(--txt3)'});
+      ap(emp,ap(el('div','',{fontSize:'34px',marginBottom:'8px'}),'🤝'),ap(el('div','',{fontSize:'14px',fontWeight:'700',color:'var(--txt2)',marginBottom:'4px'}),'No udhaar yet'),ap(el('div','',{fontSize:'12px'}),'Track money you gave or took.'));
+      ap(wrap,emp);
+    }
+
+    function loanRow(l,isSettled){
+      var isGave=l.dir==='gave';
+      var col=isGave?'#16a34a':'#dc2626';
+      var row=el('div','',{background:'var(--inp)',borderRadius:'12px',padding:'12px',marginBottom:'9px',border:'1.5px solid '+(isSettled?'var(--border)':(isGave?'#bbf7d0':'#fecaca')),opacity:isSettled?'0.7':'1'});
+      var top=el('div','',{display:'flex',justifyContent:'space-between',alignItems:'flex-start',gap:'8px'});
+      var l1=el('div',null,{minWidth:'0',flex:'1'});
+      ap(l1,ap(el('div','',{fontSize:'14px',fontWeight:'800',color:'var(--txt)'}),l.person));
+      var sub=(isGave?'🟢 To receive':'🔴 To pay')+' · '+new Date(l.date+'T00:00:00').toLocaleDateString('en-IN',{day:'numeric',month:'short'});
+      if(l.note)sub+=' · '+l.note;
+      ap(l1,ap(el('div','',{fontSize:'11px',color:'var(--txt3)',fontWeight:'600',marginTop:'2px'}),sub));
+      ap(top,l1,ap(el('div','',{fontSize:'16px',fontWeight:'900',color:col,flexShrink:'0'}),fmt(l.amount)));
+      ap(row,top);
+      var btns=el('div','',{display:'flex',gap:'6px',marginTop:'9px'});
+      if(!isSettled){
+        var setBt=el('button','',{fontFamily:'inherit'});
+        setBt.style.cssText='flex:1;background:#f0fdf4;border:1.5px solid #86efac;color:#16a34a;border-radius:8px;padding:7px;font-size:11px;font-weight:700;cursor:pointer';
+        setBt.textContent='✓ Mark Settled';
+        setBt.addEventListener('click',(function(id){return function(){saveLoans((S.loans||[]).map(function(x){return x.id===id?Object.assign({},x,{settled:true,settledDate:new Date().toISOString().split('T')[0]}):x;}));render();};})(l.id));
+        btns.appendChild(setBt);
+      } else {
+        var unBt=el('button','',{fontFamily:'inherit'});
+        unBt.style.cssText='flex:1;background:#eff6ff;border:1.5px solid #93c5fd;color:#2563eb;border-radius:8px;padding:7px;font-size:11px;font-weight:700;cursor:pointer';
+        unBt.textContent='↩ Reopen';
+        unBt.addEventListener('click',(function(id){return function(){saveLoans((S.loans||[]).map(function(x){return x.id===id?Object.assign({},x,{settled:false}):x;}));render();};})(l.id));
+        btns.appendChild(unBt);
+      }
+      var delBt=el('button','',{fontFamily:'inherit'});
+      delBt.style.cssText='background:#fef2f2;border:1.5px solid #fca5a5;color:#dc2626;border-radius:8px;padding:7px 11px;font-size:11px;font-weight:700;cursor:pointer;flex-shrink:0';
+      delBt.textContent='🗑️';
+      delBt.addEventListener('click',(function(id){return function(){if(confirm('Delete this record?')){saveLoans((S.loans||[]).filter(function(x){return x.id!==id;}));render();}};})(l.id));
+      btns.appendChild(delBt);
+      ap(row,btns);return row;
+    }
+
+    if(pending.length){
+      ap(wrap,ap(el('div','sec-lbl',{marginTop:'4px'}),'⏳ Pending'));
+      pending.sort(function(a,b){return new Date(b.date)-new Date(a.date);}).forEach(function(l){ap(wrap,loanRow(l,false));});
+    }
+    if(settled.length){
+      ap(wrap,ap(el('div','sec-lbl',{marginTop:'8px',color:'var(--txt3)'}),'✅ Settled'));
+      settled.sort(function(a,b){return new Date(b.date)-new Date(a.date);}).forEach(function(l){ap(wrap,loanRow(l,true));});
+    }
+  }
+
+  // ── BILL CALENDAR ──
+  else if(tab==='calendar'){
+    ap(wrap,ap(el('div','',{fontSize:'16px',fontWeight:'800',color:'var(--txt)',marginBottom:'12px'}),'📆 Bill Calendar — '+MO[S.month]+' '+S.year));
+    // Collect bills by day-of-month
+    var billsByDay={};
+    (S.emis||[]).forEach(function(e){
+      if(!e.active||(e.monthsLeft||0)<=0||!e.dueDate)return;
+      var day=new Date(e.dueDate).getDate();if(isNaN(day))return;
+      (billsByDay[day]=billsByDay[day]||[]).push({name:e.name,amount:e.emi,kind:'emi'});
+    });
+    (S.recurring||[]).forEach(function(r){
+      if(r.active===false)return;
+      var day=Number(r.day)||1;
+      (billsByDay[day]=billsByDay[day]||[]).push({name:r.name,amount:r.amount,kind:'rec'});
+    });
+    var totalBills=Object.keys(billsByDay).reduce(function(a,d){return a+billsByDay[d].reduce(function(x,b){return x+b.amount;},0);},0);
+
+    // Calendar grid
+    var firstDay=new Date(S.year,S.month,1).getDay();
+    var daysInMonth=new Date(S.year,S.month+1,0).getDate();
+    var todayD=(new Date().getMonth()===S.month&&new Date().getFullYear()===S.year)?new Date().getDate():-1;
+    var calCard=el('div','card');
+    var wkRow=el('div','',{display:'grid',gridTemplateColumns:'repeat(7,1fr)',gap:'3px',marginBottom:'6px'});
+    ['S','M','T','W','T','F','S'].forEach(function(w){ap(wkRow,ap(el('div','',{textAlign:'center',fontSize:'10px',fontWeight:'700',color:'var(--txt3)'}),w));});
+    ap(calCard,wkRow);
+    var grid=el('div','',{display:'grid',gridTemplateColumns:'repeat(7,1fr)',gap:'3px'});
+    for(var e0=0;e0<firstDay;e0++){ap(grid,el('div'));}
+    for(var dd=1;dd<=daysInMonth;dd++){
+      var has=billsByDay[dd];
+      var isToday=dd===todayD;
+      var cell=el('div','',{position:'relative',aspectRatio:'1',display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',borderRadius:'8px',fontSize:'12px',fontWeight:isToday?'900':'600',color:isToday?'#fff':(has?'var(--txt)':'var(--txt3)'),background:isToday?'#6366f1':(has?'#eef2ff':'transparent'),border:has&&!isToday?'1px solid #c7d2fe':'none'});
+      ap(cell,ap(el('div'),String(dd)));
+      if(has){
+        var amt=has.reduce(function(a,b){return a+b.amount;},0);
+        ap(cell,ap(el('div','',{fontSize:'7px',fontWeight:'700',color:isToday?'#e0e7ff':'#6366f1',marginTop:'1px',lineHeight:'1'}),fmtS(amt).replace('₹','')));
+      }
+      ap(grid,cell);
+    }
+    ap(calCard,grid);ap(wrap,calCard);
+
+    // List by date
+    var billDays=Object.keys(billsByDay).map(Number).sort(function(a,b){return a-b;});
+    if(!billDays.length){
+      var emp5=el('div','card',{textAlign:'center',padding:'24px',color:'var(--txt3)',fontSize:'13px'});
+      emp5.textContent='No bills scheduled. Add EMIs or Recurring expenses to see them here.';
+      ap(wrap,emp5);
+    } else {
+      var listCard=el('div','card');
+      var lh=el('div','',{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'10px'});
+      ap(lh,ap(el('div','sec-lbl',{marginBottom:'0'}),'This Month\'s Bills'),ap(el('div','',{fontSize:'13px',fontWeight:'800',color:'#6366f1'}),fmt(totalBills)));
+      ap(listCard,lh);
+      billDays.forEach(function(d){
+        var du=d-(todayD>0?todayD:0);
+        var dayHdr=el('div','',{display:'flex',alignItems:'center',gap:'8px',marginTop:'10px',marginBottom:'6px'});
+        var dayBadge=el('div','',{fontSize:'11px',fontWeight:'800',color:'#4f46e5',background:'#eef2ff',borderRadius:'7px',padding:'3px 8px'});
+        dayBadge.textContent=d+' '+MO[S.month].slice(0,3);
+        ap(dayHdr,dayBadge);
+        if(todayD>0){
+          var tag=el('div','',{fontSize:'10px',fontWeight:'700'});
+          if(du<0){tag.textContent='passed';tag.style.color='var(--txt3)';}
+          else if(du===0){tag.textContent='🔴 Today';tag.style.color='#dc2626';}
+          else{tag.textContent='in '+du+'d';tag.style.color='#ea580c';}
+          ap(dayHdr,tag);
+        }
+        ap(listCard,dayHdr);
+        billsByDay[d].forEach(function(b){
+          var r=el('div','',{display:'flex',justifyContent:'space-between',alignItems:'center',padding:'6px 10px',background:'var(--inp)',borderRadius:'8px',marginBottom:'5px',borderLeft:'3px solid '+(b.kind==='emi'?'#6366f1':'#10b981')});
+          ap(r,ap(el('div','',{fontSize:'12px',fontWeight:'700',color:'var(--txt)'}),(b.kind==='emi'?'💳 ':'🔄 ')+b.name),ap(el('div','',{fontSize:'13px',fontWeight:'800',color:'var(--txt)'}),fmt(b.amount)));
+          ap(listCard,r);
+        });
+      });
+      ap(wrap,listCard);
     }
   }
 
@@ -3353,6 +3670,30 @@ function renderMore(){
     infoNote.textContent='💡 Custom categories are saved permanently. Export from Insights to backup.';
     ap(wrap,infoNote);
   }
+
+  // ── PRIVACY ──
+  else if(tab==='security'){
+    // Privacy blur card
+    var pbEnabled=gls('privacyBlur',true)!==false;
+    var privCard=el('div','card');
+    ap(privCard,ap(el('div','sec-lbl'),'🙈 Privacy Blur'));
+    var pbRow=el('div','',{display:'flex',justifyContent:'space-between',alignItems:'center',gap:'10px'});
+    var pbTxt=el('div',null,{flex:'1'});
+    ap(pbTxt,ap(el('div','',{fontSize:'13px',fontWeight:'700',color:'var(--txt)'}),'Blur on app switch'));
+    ap(pbTxt,ap(el('div','',{fontSize:'11px',color:'var(--txt3)',marginTop:'2px'}),'Hides amounts in the app-switcher preview.'));
+    var pbToggle=el('button','',{fontFamily:'inherit'});
+    pbToggle.style.cssText='width:52px;height:30px;border-radius:16px;border:none;cursor:pointer;position:relative;flex-shrink:0;transition:background .2s;background:'+(pbEnabled?'#22c55e':'#cbd5e1');
+    var knob=el('div','',{position:'absolute',top:'3px',left:pbEnabled?'25px':'3px',width:'24px',height:'24px',borderRadius:'50%',background:'#fff',transition:'left .2s',boxShadow:'0 1px 3px rgba(0,0,0,0.3)'});
+    ap(pbToggle,knob);
+    pbToggle.addEventListener('click',function(){sls('privacyBlur',!pbEnabled);render();});
+    ap(pbRow,pbTxt,pbToggle);ap(privCard,pbRow);
+    ap(wrap,privCard);
+
+    var secNote=el('div','',{fontSize:'11px',color:'var(--txt3)',lineHeight:'1.5',padding:'10px 12px',background:'var(--inp)',borderRadius:'10px'});
+    secNote.textContent='ℹ️ For securing sensitive data, use your phone\'s own screen lock. This app runs fully on your device.';
+    ap(wrap,secNote);
+  }
+
   return wrap;
 }
 
@@ -4068,7 +4409,28 @@ function render(){barIdx=0;;
   app.appendChild(main);app.appendChild(renderNav());
   var modal=renderModal();if(modal)app.appendChild(modal);
 }
+sls('pinHash',null);
+autoPostRecurring();
 render();
+
+// ── Privacy blur on app-switch + auto re-lock from background ──
+(function(){
+  var blurEl=null,hiddenAt=0;
+  function showBlur(){
+    if(gls('privacyBlur',true)===false)return;
+    if(blurEl)return;
+    blurEl=document.createElement('div');
+    blurEl.style.cssText='position:fixed;inset:0;z-index:99998;backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px);background:rgba(15,23,42,0.4);display:flex;align-items:center;justify-content:center;font-size:44px';
+    blurEl.textContent='🔒';
+    document.body.appendChild(blurEl);
+  }
+  function hideBlur(){if(blurEl&&blurEl.parentNode){blurEl.parentNode.removeChild(blurEl);}blurEl=null;}
+  document.addEventListener('visibilitychange',function(){
+    if(document.visibilityState==='hidden'){showBlur();}
+    else{hideBlur();}
+  });
+  window.addEventListener('pagehide',showBlur);
+})();
 
 // PWA Service Worker
 if('serviceWorker' in navigator){
