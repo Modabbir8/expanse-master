@@ -1,58 +1,66 @@
-var CACHE_NAME = 'expense-tracker-v1';
+// CashSync Service Worker — network-first for HTML (always latest), cache-first for assets
+var CACHE_NAME = 'cashsync-v33';
 var ASSETS = [
   '/expanse-master/',
   '/expanse-master/index.html',
-  '/expanse-master/manifest.json',
-  '/expanse-master/icon-192.png',
-  '/expanse-master/icon-512.png'
+  '/expanse-master/manifest.json'
 ];
 
-// Install - cache all assets
+// Install - pre-cache core assets, activate immediately
 self.addEventListener('install', function(e) {
   self.skipWaiting();
   e.waitUntil(
     caches.open(CACHE_NAME).then(function(cache) {
-      return cache.addAll(ASSETS.filter(function(url) {
-        return !url.endsWith('.png'); // skip icons if not present
-      })).catch(function(){});
+      return cache.addAll(ASSETS).catch(function(){});
     })
   );
 });
 
-// Activate - clean old caches
+// Activate - delete all old caches, take control right away
 self.addEventListener('activate', function(e) {
   e.waitUntil(
     caches.keys().then(function(keys) {
       return Promise.all(
-        keys.filter(function(k) { return k !== CACHE_NAME; })
-            .map(function(k) { return caches.delete(k); })
+        keys.filter(function(k){ return k !== CACHE_NAME; })
+            .map(function(k){ return caches.delete(k); })
       );
-    })
+    }).then(function(){ return self.clients.claim(); })
   );
-  self.clients.claim();
 });
 
-// Fetch - cache first, then network
+// Fetch strategy
 self.addEventListener('fetch', function(e) {
-  // Only handle same-origin requests
-  if(e.request.url.indexOf(self.location.origin) !== 0) return;
-  
-  e.respondWith(
-    caches.match(e.request).then(function(cached) {
-      if(cached) return cached;
-      return fetch(e.request).then(function(response) {
-        // Cache successful GET requests
-        if(e.request.method === 'GET' && response.status === 200) {
-          var clone = response.clone();
-          caches.open(CACHE_NAME).then(function(cache) {
-            cache.put(e.request, clone);
-          });
-        }
-        return response;
+  if (e.request.method !== 'GET') return;
+  if (e.request.url.indexOf(self.location.origin) !== 0) return;
+
+  var accept = e.request.headers.get('accept') || '';
+  var isHTML = e.request.mode === 'navigate' || accept.indexOf('text/html') !== -1;
+
+  if (isHTML) {
+    // NETWORK-FIRST for the app page -> you always get the latest index.html
+    e.respondWith(
+      fetch(e.request).then(function(res) {
+        var clone = res.clone();
+        caches.open(CACHE_NAME).then(function(c){ c.put(e.request, clone); });
+        return res;
       }).catch(function() {
-        // Offline fallback
-        return caches.match('/expanse-master/index.html');
-      });
-    })
-  );
+        return caches.match(e.request).then(function(m) {
+          return m || caches.match('/expanse-master/index.html');
+        });
+      })
+    );
+  } else {
+    // CACHE-FIRST for other assets (icons, manifest, etc.)
+    e.respondWith(
+      caches.match(e.request).then(function(cached) {
+        return cached || fetch(e.request).then(function(res) {
+          if (res && res.status === 200) {
+            var clone = res.clone();
+            caches.open(CACHE_NAME).then(function(c){ c.put(e.request, clone); });
+          }
+          return res;
+        });
+      })
+    );
+  }
 });
