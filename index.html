@@ -483,6 +483,27 @@ document.addEventListener('scroll',hideTip,{passive:true});
 document.addEventListener('click',hideTip);
 function ss(p){Object.keys(p).forEach(function(k){S[k]=p[k];});render();}
 function saveExp(v){S.expenses=v;sls('exp',v);}
+// Reliable in-app confirm dialog (browser confirm() can be flaky in iOS PWAs)
+function confirmDialog(msg,onYes){
+  var ov=document.createElement('div');
+  ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,0.55);z-index:100001;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box';
+  var box=document.createElement('div');
+  box.style.cssText='background:var(--card,#fff);border-radius:16px;padding:22px 20px;max-width:320px;width:100%;box-shadow:0 12px 40px rgba(0,0,0,0.35)';
+  var m=document.createElement('div');
+  m.style.cssText='font-size:15px;font-weight:700;color:var(--txt,#1a1d23);margin-bottom:18px;text-align:center;line-height:1.4';
+  m.textContent=msg;box.appendChild(m);
+  var row=document.createElement('div');row.style.cssText='display:flex;gap:10px';
+  var no=document.createElement('button');
+  no.textContent='Cancel';no.style.cssText='flex:1;padding:11px;border-radius:10px;border:1.5px solid var(--border,#e2e8f0);background:var(--inp,#f1f5f9);color:var(--txt,#333);font-size:14px;font-weight:700;cursor:pointer;font-family:inherit';
+  no.onclick=function(){if(ov.parentNode)ov.parentNode.removeChild(ov);};
+  var yes=document.createElement('button');
+  yes.textContent='Delete';yes.style.cssText='flex:1;padding:11px;border-radius:10px;border:none;background:#dc2626;color:#fff;font-size:14px;font-weight:800;cursor:pointer;font-family:inherit';
+  yes.onclick=function(){if(ov.parentNode)ov.parentNode.removeChild(ov);onYes();};
+  row.appendChild(no);row.appendChild(yes);box.appendChild(row);
+  ov.appendChild(box);
+  ov.addEventListener('click',function(e){if(e.target===ov&&ov.parentNode)ov.parentNode.removeChild(ov);});
+  document.body.appendChild(ov);
+}
 function saveRb(v){S.rb=v;sls('rb',v);}
 function savePrt(v){S.partners=v;sls('prt',v);}
 
@@ -984,11 +1005,11 @@ function typeList(type){
             card.style.transform='translateX(-100%)';
             card.style.opacity='0';
             setTimeout(function(){
-              if(confirm('Delete this entry?')){
+              confirmDialog('Delete this entry?',function(){
                 saveExp(S.expenses.filter(function(x){return x.id!==eid;}));render();
-              } else {
-                card.style.transform='';card.style.opacity='';bg.style.opacity='0';
-              }
+              });
+              // if cancelled, snap back
+              card.style.transform='';card.style.opacity='';bg.style.opacity='0';
             },200);
           } else {
             card.style.transform='';bg.style.opacity='0';
@@ -1023,7 +1044,7 @@ function typeList(type){
       delb.textContent='🗑️';
       delb.addEventListener('click',function(ev){
         ev.stopPropagation();
-        if(confirm('Delete?')){saveExp(S.expenses.filter(function(x){return x.id!==e.id;}));render();}
+        confirmDialog('Delete this entry?',function(){saveExp(S.expenses.filter(function(x){return x.id!==e.id;}));render();});
       });
       ap(abrow,editb,delb);ap(er,eamt,abrow);ap(ei,colorBar,eico,einfo,er);eiWrap.appendChild(ei);ap(wrap,eiWrap);
     });
