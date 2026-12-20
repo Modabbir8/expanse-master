@@ -927,11 +927,12 @@ function renderPersonal(){
 function renderRoom(){
   var wrap=el('div');
   ap(wrap,ap(el('div','',{display:'flex',justifyContent:'flex-end',marginBottom:'10px'}),waBtn('Share Report',waRoom)));
-  ap(wrap,vtabs([{id:'budget',l:'📋 Summary'},{id:'partners',l:'👥 Partner-wise'},{id:'breakdown',l:'📊 Breakdown'},{id:'mtd',l:'📈 MTD vs LMTD'},{id:'analytics',l:'🔬 Analytics'}],S.rv||'budget',function(v){ss({rv:v,editId:null});},TC.room));
+  ap(wrap,vtabs([{id:'budget',l:'📋 Summary'},{id:'partners',l:'👥 Partner-wise'},{id:'manage',l:'➕ Add Partners'},{id:'breakdown',l:'📊 Breakdown'},{id:'mtd',l:'📈 MTD vs LMTD'},{id:'analytics',l:'🔬 Analytics'}],S.rv||'budget',function(v){ss({rv:v,editId:null});},TC.room));
   var rv=S.rv||'budget';
   if(rv==='mtd'){ap(wrap,mtdLmtdTab('room'));return wrap;}
   if(rv==='analytics'){ap(wrap,renderAnalytics('room'));return wrap;}
   if(rv==='partners'){ap(wrap,renderPartnerWise());return wrap;}
+  if(rv==='manage'){ap(wrap,renderPartnerManage());return wrap;}
   if(rv==='breakdown'){ap(wrap,renderRoomBreakdown());return wrap;}
 
   // ── SUMMARY ──
@@ -951,9 +952,38 @@ function renderRoom(){
     var bmsg=el('div',rT>bT?'budget-over':rT>bT*0.85?'budget-warn':'budget-ok');
     bmsg.textContent=rT>bT?'🚨 Over budget by '+fmt(rT-bT):rT>bT*0.85?'⚠️ Almost over! Remaining: '+fmt(bT-rT):'✅ Remaining: '+fmt(bT-rT);
     ap(bc,bmsg);
-  } else ap(bc,txt('',{fontSize:'12px',color:'var(--txt3)',textAlign:'center',padding:'8px 0'},'Add room partners below to set budget'));
+  } else ap(bc,txt('',{fontSize:'12px',color:'var(--txt3)',textAlign:'center',padding:'8px 0'},'Budget = total paid by partners. Add partners in the "➕ Add Partners" tab.'));
   ap(wrap,bc);
 
+  // settlement
+  var sc=el('div','card');ap(sc,txt('sec-lbl','','Settlement — Who Pays What'));
+  if(!nP)ap(sc,txt('',{fontSize:'12px',color:'var(--txt3)',padding:'8px 0',textAlign:'center'},'Add partners in the "➕ Add Partners" tab to see settlement'));
+  else if(rT===0)ap(sc,txt('',{fontSize:'12px',color:'var(--txt3)',padding:'8px 0',textAlign:'center'},'Add room entries to see settlement'));
+  else{
+    var stats=partnerStats(S.month,S.year),hasSplit=stats.some(function(o){return o.skipped.length;});
+    stats.forEach(function(o){
+      var srow=el('div','',{display:'flex',alignItems:'center',justifyContent:'space-between',padding:'10px 0',borderBottom:'1px solid var(--border)'});
+      var sleft=el('div');
+      ap(sleft,txt('',{fontSize:'13px',fontWeight:'700',color:'var(--txt)',marginBottom:'2px'},o.p.name||'Partner'),txt('',{fontSize:'11px',color:'var(--txt3)'},'Paid: '+fmt(o.paid)+' | Share: '+fmt(Math.round(o.fair))));
+      var sright=el('div','',{textAlign:'right'});
+      if(o.net>0.5)ap(sright,txt('',{fontSize:'13px',fontWeight:'800',color:'#16a34a'},'↩ Return '+fmt(Math.round(o.net))),txt('',{fontSize:'10px',color:'#16a34a',marginTop:'1px'},'Overpaid — refund'));
+      else if(o.net<-0.5)ap(sright,txt('',{fontSize:'13px',fontWeight:'800',color:'#ef4444'},'↗ Pay '+fmt(Math.round(-o.net))),txt('',{fontSize:'10px',color:'#ef4444',marginTop:'1px'},'Owes this amount'));
+      else ap(sright,txt('',{fontSize:'13px',fontWeight:'800',color:'#6b7280'},'✓ Settled'));
+      ap(srow,sleft,sright);ap(sc,srow);
+    });
+    var sumbox=el('div','',{background:over>0?'#fef2f2':'#f0fdf4',border:'1.5px solid '+(over>0?'#fca5a5':'#86efac'),borderRadius:'10px',padding:'10px 12px',marginTop:'10px'});
+    if(over>0)ap(sumbox,txt('',{fontWeight:'800',color:'#dc2626',marginBottom:'3px'},'🚨 Over by '+fmt(Math.round(over))),txt('',{fontSize:'11px',color:'#9aa0ad'},'Total room spend '+fmt(rT)+' vs collected '+fmt(bT)));
+    else ap(sumbox,txt('',{fontWeight:'800',color:'#16a34a',marginBottom:'3px'},'✅ Under budget by '+fmt(Math.round(bT-rT))),txt('',{fontSize:'11px',color:'#9aa0ad'},'Used: '+fmt(rT)));
+    ap(sc,sumbox);
+    if(hasSplit)ap(sc,txt('',{fontSize:'10px',color:'var(--txt3)',marginTop:'8px',textAlign:'center'},'ℹ️ Shares account for entries where some partners were not part of it. See 👥 Partner-wise for details.'));
+  }
+  ap(wrap,sc);
+  return wrap;
+}
+
+/* ═════════ MANAGE PARTNERS ═════════ */
+function renderPartnerManage(){
+  var wrap=el('div');
   // partners card
   var pcard=el('div','card');
   ap(pcard,txt('sec-lbl','','Room Partners'));
@@ -1009,29 +1039,6 @@ function renderRoom(){
   ap(addSec,txt('',{fontSize:'10px',fontWeight:'700',color:'var(--txt3)',marginBottom:'8px',textTransform:'uppercase',letterSpacing:'.06em'},'Add New Partner'),addrow,addBtn);
   ap(pcard,addSec);ap(wrap,pcard);
 
-  // settlement
-  var sc=el('div','card');ap(sc,txt('sec-lbl','','Settlement — Who Pays What'));
-  if(!nP)ap(sc,txt('',{fontSize:'12px',color:'var(--txt3)',padding:'8px 0',textAlign:'center'},'Add partners to see settlement'));
-  else if(rT===0)ap(sc,txt('',{fontSize:'12px',color:'var(--txt3)',padding:'8px 0',textAlign:'center'},'Add room entries to see settlement'));
-  else{
-    var stats=partnerStats(S.month,S.year),hasSplit=stats.some(function(o){return o.skipped.length;});
-    stats.forEach(function(o){
-      var srow=el('div','',{display:'flex',alignItems:'center',justifyContent:'space-between',padding:'10px 0',borderBottom:'1px solid var(--border)'});
-      var sleft=el('div');
-      ap(sleft,txt('',{fontSize:'13px',fontWeight:'700',color:'var(--txt)',marginBottom:'2px'},o.p.name||'Partner'),txt('',{fontSize:'11px',color:'var(--txt3)'},'Paid: '+fmt(o.paid)+' | Share: '+fmt(Math.round(o.fair))));
-      var sright=el('div','',{textAlign:'right'});
-      if(o.net>0.5)ap(sright,txt('',{fontSize:'13px',fontWeight:'800',color:'#16a34a'},'↩ Return '+fmt(Math.round(o.net))),txt('',{fontSize:'10px',color:'#16a34a',marginTop:'1px'},'Overpaid — refund'));
-      else if(o.net<-0.5)ap(sright,txt('',{fontSize:'13px',fontWeight:'800',color:'#ef4444'},'↗ Pay '+fmt(Math.round(-o.net))),txt('',{fontSize:'10px',color:'#ef4444',marginTop:'1px'},'Owes this amount'));
-      else ap(sright,txt('',{fontSize:'13px',fontWeight:'800',color:'#6b7280'},'✓ Settled'));
-      ap(srow,sleft,sright);ap(sc,srow);
-    });
-    var sumbox=el('div','',{background:over>0?'#fef2f2':'#f0fdf4',border:'1.5px solid '+(over>0?'#fca5a5':'#86efac'),borderRadius:'10px',padding:'10px 12px',marginTop:'10px'});
-    if(over>0)ap(sumbox,txt('',{fontWeight:'800',color:'#dc2626',marginBottom:'3px'},'🚨 Over by '+fmt(Math.round(over))),txt('',{fontSize:'11px',color:'#9aa0ad'},'Total room spend '+fmt(rT)+' vs collected '+fmt(bT)));
-    else ap(sumbox,txt('',{fontWeight:'800',color:'#16a34a',marginBottom:'3px'},'✅ Under budget by '+fmt(Math.round(bT-rT))),txt('',{fontSize:'11px',color:'#9aa0ad'},'Used: '+fmt(rT)));
-    ap(sc,sumbox);
-    if(hasSplit)ap(sc,txt('',{fontSize:'10px',color:'var(--txt3)',marginTop:'8px',textAlign:'center'},'ℹ️ Shares account for entries where some partners were not part of it. See 👥 Partner-wise for details.'));
-  }
-  ap(wrap,sc);
   return wrap;
 }
 
