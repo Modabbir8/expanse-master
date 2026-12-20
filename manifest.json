@@ -1,7 +1,7 @@
 {
-  "name": "Expense Tracker",
-  "short_name": "Expenses",
-  "description": "Personal expense tracker - Personal, Room & Investment",
+  "name": "CashSync",
+  "short_name": "CashSync",
+  "description": "Track personal and shared room expenses",
   "start_url": "/expanse-master/",
   "scope": "/expanse-master/",
   "display": "standalone",
@@ -22,6 +22,9 @@
       "purpose": "any maskable"
     }
   ],
-  "categories": ["finance", "utilities"],
+  "categories": [
+    "finance",
+    "utilities"
+  ],
   "lang": "en"
 }
