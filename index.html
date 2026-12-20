@@ -425,30 +425,28 @@ function buildWA(type,o){
 function shareDialog(type){
   var prefs=waPrefs(type),checks={};
   var ov=document.createElement('div');
-  ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,0.55);z-index:100001;display:flex;align-items:center;justify-content:center;padding:20px;box-sizing:border-box';
-  var box=el('div','',{background:'var(--surface,#fff)',borderRadius:'16px',padding:'18px',maxWidth:'360px',width:'100%',boxShadow:'0 12px 40px rgba(0,0,0,0.35)',maxHeight:'88vh',overflowY:'auto'});
-  box.style.background='#fff';
-  ap(box,txt('',{fontSize:'15px',fontWeight:'800',color:'var(--txt,#1a1d23)',marginBottom:'4px'},'Share Report — '+(type==='room'?'Room':'Personal')),txt('',{fontSize:'11px',color:'var(--txt3,#94a3b8)',marginBottom:'12px'},'Choose what to include for '+MO[S.month]+' '+S.year));
+  ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,0.55);z-index:100001;display:flex;align-items:center;justify-content:center;padding:14px;box-sizing:border-box';
+  var box=el('div','',{background:'#fff',borderRadius:'16px',padding:'16px',maxWidth:'380px',width:'100%',boxShadow:'0 12px 40px rgba(0,0,0,0.35)',maxHeight:'92vh',overflowY:'auto',display:'flex',flexDirection:'column'});
+  var lbl=function(t,mt){return txt('',{fontSize:'10px',fontWeight:'700',color:'#94a3b8',textTransform:'uppercase',letterSpacing:'.06em',marginTop:(mt||0)+'px',marginBottom:'6px'},t);};
+  ap(box,txt('',{fontSize:'15px',fontWeight:'800',color:'#1a1d23',marginBottom:'10px'},'Share Report — '+(type==='room'?'Room':'Personal')+' · '+MO[S.month]+' '+S.year));
+  // preview first, so it is always visible
+  var pv=el('div','',{background:'#ecfdf5',border:'1.5px solid #bbf7d0',borderRadius:'10px',padding:'10px 12px',fontSize:'12px',lineHeight:'1.5',color:'#1a1d23',whiteSpace:'pre-wrap',height:'26vh',overflowY:'auto',wordBreak:'break-word',flexShrink:'0'});
+  ap(box,lbl('Preview (what will be sent)'),pv,lbl('Include in report',14));
   WA_OPTS[type].forEach(function(o){
-    var row=el('label','',{display:'flex',alignItems:'center',gap:'10px',padding:'9px 0',borderBottom:'1px solid var(--border,#e2e8f0)',fontSize:'13px',color:'var(--txt,#1a1d23)',cursor:'pointer'});
-    var cb=document.createElement('input');cb.type='checkbox';cb.checked=prefs[o.k];cb.style.cssText='width:18px;height:18px;accent-color:#16a34a';checks[o.k]=cb;
+    var row=el('label','',{display:'flex',alignItems:'center',gap:'10px',padding:'8px 0',borderBottom:'1px solid #e2e8f0',fontSize:'13px',color:'#1a1d23',cursor:'pointer'});
+    var cb=document.createElement('input');cb.type='checkbox';cb.checked=prefs[o.k];cb.style.cssText='width:18px;height:18px;accent-color:#16a34a;flex-shrink:0';checks[o.k]=cb;
     ap(row,cb,o.l);ap(box,row);
   });
   function curOpts(){var o={};Object.keys(checks).forEach(function(k){o[k]=checks[k].checked;});return o;}
-  ap(box,txt('',{fontSize:'10px',fontWeight:'700',color:'#94a3b8',textTransform:'uppercase',letterSpacing:'.06em',marginTop:'12px',marginBottom:'6px'},'Preview'));
-  var pv=el('div','',{background:'#ecfdf5',border:'1.5px solid #bbf7d0',borderRadius:'10px',padding:'10px 12px',fontSize:'12px',lineHeight:'1.5',color:'#1a1d23',whiteSpace:'pre-wrap',maxHeight:'220px',overflowY:'auto',wordBreak:'break-word'});
   function upd(){pv.textContent=buildWA(type,curOpts()).replace(/\*/g,'').replace(/^_|_$/gm,'');}
   Object.keys(checks).forEach(function(k){checks[k].addEventListener('change',upd);});
-  upd();ap(box,pv);
-  var btns=el('div','',{display:'flex',gap:'8px',marginTop:'14px'});
+  upd();
+  var btns=el('div','',{display:'flex',gap:'8px',marginTop:'14px',flexShrink:'0'});
   var no=el('button','',{flex:'1',padding:'11px',borderRadius:'10px',border:'1.5px solid #e2e8f0',background:'#f1f5f9',color:'#333',fontSize:'14px',fontWeight:'700',cursor:'pointer',fontFamily:'inherit'});no.textContent='Cancel';
   var go=el('button','',{flex:'2',padding:'11px',borderRadius:'10px',border:'none',background:'#25d366',color:'#fff',fontSize:'14px',fontWeight:'800',cursor:'pointer',fontFamily:'inherit'});go.textContent='📱 Share on WhatsApp';
   function close(){if(ov.parentNode)ov.parentNode.removeChild(ov);}
   no.onclick=close;
-  go.onclick=function(){
-    var o=curOpts();
-    sls('waOpts_'+type,o);close();openWA(buildWA(type,o));
-  };
+  go.onclick=function(){var o=curOpts();sls('waOpts_'+type,o);close();openWA(buildWA(type,o));};
   ap(btns,no,go);ap(box,btns);ap(ov,box);
   ov.addEventListener('click',function(e){if(e.target===ov)close();});
   document.body.appendChild(ov);

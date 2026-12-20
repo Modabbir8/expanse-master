@@ -1,5 +1,5 @@
 // CashSync Service Worker — network-first for HTML (always latest), cache-first for assets
-var CACHE_NAME = 'cashsync-v35';
+var CACHE_NAME = 'cashsync-v36';
 var ASSETS = [
   '/expanse-master/',
   '/expanse-master/index.html',
@@ -39,7 +39,7 @@ self.addEventListener('fetch', function(e) {
   if (isHTML) {
     // NETWORK-FIRST for the app page -> you always get the latest index.html
     e.respondWith(
-      fetch(e.request).then(function(res) {
+      fetch(e.request.url,{cache:'no-store'}).then(function(res) {
         var clone = res.clone();
         caches.open(CACHE_NAME).then(function(c){ c.put(e.request, clone); });
         return res;
