@@ -1,5 +1,5 @@
 // CashSync Service Worker — network-first for HTML (always latest), cache-first for assets
-var CACHE_NAME = 'cashsync-v34';
+var CACHE_NAME = 'cashsync-v35';
 var ASSETS = [
   '/expanse-master/',
   '/expanse-master/index.html',

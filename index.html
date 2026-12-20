@@ -434,13 +434,19 @@ function shareDialog(type){
     var cb=document.createElement('input');cb.type='checkbox';cb.checked=prefs[o.k];cb.style.cssText='width:18px;height:18px;accent-color:#16a34a';checks[o.k]=cb;
     ap(row,cb,o.l);ap(box,row);
   });
+  function curOpts(){var o={};Object.keys(checks).forEach(function(k){o[k]=checks[k].checked;});return o;}
+  ap(box,txt('',{fontSize:'10px',fontWeight:'700',color:'#94a3b8',textTransform:'uppercase',letterSpacing:'.06em',marginTop:'12px',marginBottom:'6px'},'Preview'));
+  var pv=el('div','',{background:'#ecfdf5',border:'1.5px solid #bbf7d0',borderRadius:'10px',padding:'10px 12px',fontSize:'12px',lineHeight:'1.5',color:'#1a1d23',whiteSpace:'pre-wrap',maxHeight:'220px',overflowY:'auto',wordBreak:'break-word'});
+  function upd(){pv.textContent=buildWA(type,curOpts()).replace(/\*/g,'').replace(/^_|_$/gm,'');}
+  Object.keys(checks).forEach(function(k){checks[k].addEventListener('change',upd);});
+  upd();ap(box,pv);
   var btns=el('div','',{display:'flex',gap:'8px',marginTop:'14px'});
   var no=el('button','',{flex:'1',padding:'11px',borderRadius:'10px',border:'1.5px solid #e2e8f0',background:'#f1f5f9',color:'#333',fontSize:'14px',fontWeight:'700',cursor:'pointer',fontFamily:'inherit'});no.textContent='Cancel';
   var go=el('button','',{flex:'2',padding:'11px',borderRadius:'10px',border:'none',background:'#25d366',color:'#fff',fontSize:'14px',fontWeight:'800',cursor:'pointer',fontFamily:'inherit'});go.textContent='📱 Share on WhatsApp';
   function close(){if(ov.parentNode)ov.parentNode.removeChild(ov);}
   no.onclick=close;
   go.onclick=function(){
-    var o={};Object.keys(checks).forEach(function(k){o[k]=checks[k].checked;});
+    var o=curOpts();
     sls('waOpts_'+type,o);close();openWA(buildWA(type,o));
   };
   ap(btns,no,go);ap(box,btns);ap(ov,box);
